@@ -130,10 +130,14 @@
 <%# 预览模态（自管控制器：显示/遮罩/ESC 由页面脚本全权管理，不走 Bootstrap data-api；
     打开时 JS 会把它提升为 body 直接子节点，避免 .page 层叠上下文把模态压到遮罩之下） %>
 <div class="modal modal-blur fade" id="preview-modal" tabindex="-1" role="dialog" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" role="document">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title text-truncate"><i class="ti ti-eye me-1"></i><span id="preview-title"><%= t('files.preview') %></span></h5>
+        <button type="button" class="btn btn-sm btn-icon me-2" data-preview-max
+                title="<%= t('files.previewMax') %>" aria-label="<%= t('files.previewMax') %>">
+          <i class="ti ti-arrows-maximize"></i>
+        </button>
         <button type="button" class="btn-close" data-preview-close aria-label="<%= t('common.close') %>"></button>
       </div>
       <div class="modal-body" id="preview-body"></div>
@@ -193,6 +197,16 @@
       zipDlConfirmTitle: '<%= t("files.zipDlConfirmTitle") %>',
       zipDlConfirmMsg: '<%= t("files.zipDlConfirmMsg") %>',
       confirmMore: '<%= t("files.confirmMore") %>',
+      previewMax: '<%= t("files.previewMax") %>',
+      previewRestore: '<%= t("files.previewRestore") %>',
+      confirmActionMsg: '<%= t("files.confirmActionMsg") %>',
+      enterDir: '<%= t("files.enterDir") %>',
+      preview: '<%= t("files.preview") %>',
+      download: '<%= t("files.download") %>',
+      extract: '<%= t("files.extract") %>',
+      compress: '<%= t("files.compress") %>',
+      edit: '<%= t("files.edit") %>',
+      logs: '<%= t("nav.logs") %>',
     };
     var READONLY = '<%= role === "readonly" %>' === 'true';
     var curFilter = '';
@@ -616,6 +630,32 @@
       }, 200);
     }
 
+    // 最大化 / 还原（状态记忆到 localStorage，双击标题栏亦可切换）
+    var previewMaxBtn = previewModal.querySelector('[data-preview-max]');
+    function setPreviewMax(on) {
+      previewModal.classList.toggle('wra-preview-max', on);
+      if (previewMaxBtn) {
+        previewMaxBtn.innerHTML = '<i class="ti ' + (on ? 'ti-arrows-minimize' : 'ti-arrows-maximize') + '"></i>';
+        var label = on ? T.previewRestore : T.previewMax;
+        previewMaxBtn.title = label;
+        previewMaxBtn.setAttribute('aria-label', label);
+      }
+      try { localStorage.setItem('wra_preview_max', on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    }
+    if (previewMaxBtn) {
+      previewMaxBtn.addEventListener('click', function () {
+        setPreviewMax(!previewModal.classList.contains('wra-preview-max'));
+      });
+    }
+    var previewHeader = previewModal.querySelector('.modal-header');
+    if (previewHeader) {
+      previewHeader.addEventListener('dblclick', function (e) {
+        if (e.target.closest('[data-preview-close], [data-preview-max]')) return;
+        setPreviewMax(!previewModal.classList.contains('wra-preview-max'));
+      });
+    }
+    try { if (localStorage.getItem('wra_preview_max') === '1') setPreviewMax(true); } catch (e) { /* 忽略 */ }
+
     // ESC / 关闭按钮 / 点击模态外暗区（遮罩）关闭
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && previewModal.classList.contains('show')) {
@@ -719,16 +759,39 @@
       else htmx.trigger(form, 'submit');
     }
 
-    // 行菜单单文件压缩（file-rows 按钮无 hx-post，经确认后提交；document 委托一次绑定）
+    // 行内操作：全部先经确认框（复用自管确认模态），确认后执行
+    // 说明：原先用行内下拉菜单，菜单在表格内定位易漂移；改为按钮直列 + 统一确认
+    var ROW_ACTIONS = {
+      browse: function (p) {
+        htmx.ajax('POST', '/files/browse', { values: { path: p }, headers: bodyHeaders(), target: 'body', swap: 'none' });
+      },
+      preview: function (p) {
+        htmx.ajax('GET', '/files/preview', { values: { path: p }, headers: bodyHeaders(), target: '#preview-body', swap: 'innerHTML' });
+      },
+      download: function (p) { window.location.href = '/files/download?path=' + encodeURIComponent(p); },
+      extract: function (p) {
+        htmx.ajax('POST', '/files/extract', { values: { path: p }, headers: bodyHeaders(), target: 'body', swap: 'none' });
+      },
+      compress: function (p) { submitCompress([p]); },
+      edit: function (p) { window.location.href = '/editor?path=' + encodeURIComponent(p); },
+      logs: function (p) { window.location.href = '/logs?file=' + encodeURIComponent(p); },
+    };
+    var ROW_ACTION_LABEL = {
+      browse: T.enterDir, preview: T.preview, download: T.download,
+      extract: T.extract, compress: T.compress, edit: T.edit, logs: T.logs,
+    };
+    // 只读动作直接执行，不弹确认：进入目录、预览
+    var NO_CONFIRM = { browse: true, preview: true };
     document.addEventListener('click', function (e) {
-      var btn = e.target.closest && e.target.closest('.file-compress-one');
+      var btn = e.target.closest && e.target.closest('[data-file-action]');
       if (!btn) return;
+      e.preventDefault();
+      var act = btn.dataset.fileAction;
       var p = btn.dataset.path;
-      if (!p) return;
-      openZipConfirm(T.compressConfirmTitle,
-        T.compressConfirmMsg.replace('{n}', 1),
-        baseName(p),
-        function () { submitCompress([p]); });
+      var run = ROW_ACTIONS[act];
+      if (!run || !p) return;
+      if (NO_CONFIRM[act]) { run(p); return; }
+      openZipConfirm(ROW_ACTION_LABEL[act] || act, T.confirmActionMsg, baseName(p), function () { run(p); });
     });
 
     // 成功：htmx 把内容 swap 进 #preview-body 后，才打开模态（失败路径不会触发，模态根本不出现）

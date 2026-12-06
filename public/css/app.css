@@ -238,11 +238,13 @@ body.wra-resizing { user-select: none; cursor: ns-resize; }
   background: #14161a;
   color: #d6d6d6;
   font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace;
-  font-size: 0.78rem;
-  line-height: 1.45;
+  font-size: 0.82rem;
+  line-height: 1.5;
   margin: 0;
   padding: 0.75rem;
-  max-height: 60vh;
+  /* 固定占满可视区：短文件不再缩成一小块，长文件内部滚动 */
+  min-height: 58vh;
+  max-height: 68vh;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
@@ -700,15 +702,13 @@ body {
   max-height: calc(100vh - 310px);
   overflow-y: auto;
 }
+/* 表头背景必须与卡片同色且不透明：否则滚动时行内容会从表头下方透出（表头/列表错位观感） */
 .card .table-responsive thead th {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: var(--bs-body-bg);
-  box-shadow: inset 0 -1px 0 var(--tblr-border-color, #dce1e8);
-}
-[data-bs-theme="dark"] .card .table-responsive thead th {
-  background: #1a1d24;
+  background: var(--wra-surface, var(--bs-body-bg));
+  box-shadow: inset 0 -1px 0 var(--wra-border, var(--tblr-border-color, #dce1e8));
 }
 
 /* ---- 5. 全局滚动条美化（含暗色） ---- */
@@ -763,6 +763,73 @@ body {
 /* ---- 11. 文件管理列表区最小高度（单文件目录时保持一致高度，行内下拉菜单不被裁剪） ---- */
 #file-main .table-responsive {
   min-height: 320px;
+}
+
+/* ---- 14. 预览模态：按视口自适应 + 一键最大化 ---- */
+#preview-modal .modal-dialog {
+  width: min(96vw, 1440px);
+  max-width: none;
+  height: calc(100vh - 2rem);
+  margin: 1rem auto;
+}
+#preview-modal .modal-content {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+#preview-modal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+/* 文本预览占满剩余高度（不再固定 58~68vh） */
+#preview-modal .wra-preview-pre {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+#preview-modal .modal-body > .table-responsive {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none !important;
+}
+#preview-modal .modal-body img {
+  max-height: calc(100vh - 9rem);
+  object-fit: contain;
+}
+/* 最大化：铺满视口，去掉圆角与外边距 */
+#preview-modal.wra-preview-max .modal-dialog {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+}
+#preview-modal.wra-preview-max .modal-content {
+  border-radius: 0;
+  border: 0;
+}
+#preview-modal .modal-header { cursor: default; }
+
+/* ---- 13. 文件列表：改为页面滚动 + 表头吸附在顶栏下方 ----
+   原先用容器内滚动（max-height + overflow-y:auto）：页面一滚，表头随容器顶部滚出视口，
+   表现为「表头锁不住 / 表头与列表错位」；行菜单也被滚动容器裁剪。
+   现在：容器不滚动，表头 sticky 到视口（顶栏下方），行菜单不再被容器裁剪。 */
+#file-main .table-responsive {
+  max-height: none;
+  min-height: 0;
+  overflow: visible; /* 不创建滚动容器：表头 sticky 相对视口，行菜单不被裁剪 */
+}
+#file-main .table-responsive > table {
+  border-collapse: separate; /* collapse 会让 sticky 单元格的边框丢失、行内容从表头下透出 */
+  border-spacing: 0;
+}
+#file-main .table-responsive thead th {
+  position: sticky;
+  top: var(--wra-topbar-h, 52px);
+  z-index: 6;
+  background: var(--wra-surface, var(--bs-body-bg));
+  box-shadow: inset 0 -1px 0 var(--wra-border, var(--tblr-border-color, #dce1e8));
 }
 
 /* ---- 12. 侧边栏品牌全称 + 底部作者/项目链接（含登录页页脚） ---- */

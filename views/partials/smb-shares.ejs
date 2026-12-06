@@ -37,8 +37,11 @@
           <% }); %>
         </td>
         <td class="text-center">
-          <button type="button" class="btn btn-sm btn-outline-secondary smb-ntfs position-relative"
-                  data-path="<%= s.path %>" title="<%= t('smb.ntfsView').replace('{p}', s.path) %>">
+          <button type="button" class="btn btn-sm btn-outline-secondary position-relative"
+                  data-path="<%= s.path %>" title="<%= t('smb.ntfsView').replace('{p}', s.path) %>"
+                  hx-get="/smb/ntfs?path=<%= encodeURIComponent(s.path) %>"
+                  hx-target="#smb-ntfs-body" hx-swap="innerHTML"
+                  @click="openNtfs($el.dataset.path)">
             <i class="ti ti-shield-lock"></i>
             <% if (s.ntfsEveryone) { %><span class="badge bg-red badge-pill position-absolute translate-middle" style="top:.4rem;right:-.2rem;">!</span><% } %>
           </button>
@@ -46,15 +49,21 @@
         <td class="text-end <%= s.users > 0 ? 'text-orange fw-bold' : 'text-secondary' %>"><%= s.users %></td>
         <% if (role !== 'readonly') { %>
         <td class="text-end text-nowrap">
-          <button type="button" class="btn btn-sm btn-outline-secondary smb-editaccess"
+          <button type="button" class="btn btn-sm btn-outline-secondary"
                   data-name="<%= s.name %>" data-path="<%= s.path %>" data-desc="<%= s.desc %>" data-access="<%= s.access %>"
-                  title="<%= t('smb.editAccess') %>"><i class="ti ti-adjustments-horizontal"></i></button>
+                  title="<%= t('smb.editAccess') %>"
+                  @click="openEdit({ name: $el.dataset.name, path: $el.dataset.path, desc: $el.dataset.desc, access: $el.dataset.access })">
+            <i class="ti ti-adjustments-horizontal"></i>
+          </button>
           <% if (s.managed) { %>
           <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="<%= t('smb.managedProtected') %>"><i class="ti ti-lock"></i></button>
           <% } else { %>
-          <button type="button" class="btn btn-sm btn-outline-danger smb-remshare"
+          <button type="button" class="btn btn-sm btn-outline-danger"
                   data-name="<%= s.name %>" data-users="<%= s.users %>"
-                  title="<%= t('smb.removeShare') %>"><i class="ti ti-trash"></i></button>
+                  title="<%= t('smb.removeShare') %>"
+                  @click="askRemove($el.dataset.name, $el.dataset.users)">
+            <i class="ti ti-trash"></i>
+          </button>
           <% } %>
         </td>
         <% } %>
@@ -65,7 +74,7 @@
 </div>
 <% if (!role || role !== 'readonly') { %>
 <div class="px-3 py-2 border-top">
-  <button id="smb-new" class="btn btn-sm btn-primary" type="button">
+  <button class="btn btn-sm btn-primary" type="button" @click="openCreate()">
     <i class="ti ti-plus me-1"></i><%= t('smb.create') %>
   </button>
 </div>

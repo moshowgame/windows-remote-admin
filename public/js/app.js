@@ -126,27 +126,13 @@
     if (t && t.classList) t.classList.remove('wra-loading');
   });
 
-  // 亮/暗主题切换（顶栏按钮，持久化到 localStorage）
-  function syncThemeIcon() {
-    var btn = document.getElementById('theme-toggle');
-    if (!btn) return;
-    var dark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
-    btn.innerHTML = '<i class="ti ' + (dark ? 'ti-sun' : 'ti-moon') + '"></i>';
-  }
-  document.body.addEventListener('click', function (e) {
-    var btn = e.target.closest && e.target.closest('#theme-toggle');
-    if (!btn) return;
-    e.preventDefault();
-    var next = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-bs-theme', next);
-    try { localStorage.setItem('wra_theme', next); } catch (err) { /* 忽略 */ }
-    syncThemeIcon();
-  });
-  syncThemeIcon();
+  // 亮/暗主题切换已迁移到 Alpine store（$store.theme.toggle），见文件末尾 alpine:init 注册
 
-  // 下拉菜单防裁剪：菜单在 .table-responsive 等滚动容器（overflow 非 visible）内会被裁剪
-  // （文件少时表格矮，菜单比容器高必被裁；文件多时最后几行菜单超出容器底部被裁）
-  // 方案：shown 时检测是否被祖先裁剪，被裁则改为 position:fixed 钉在视口坐标（Escape 定位翻转/收口）
+  // 下拉菜单防裁剪 / 防遮挡：
+  // 1) 菜单在 .table-responsive 等滚动容器内会被裁剪
+  // 2) 菜单可能落在吸顶顶栏（header.navbar，sticky + z-index）下方被盖住
+  // 方案：shown 时若被裁剪或被顶栏遮挡，则改为 position:fixed 钉在视口坐标；
+  //       滚动时**重新定位**（跟随所属行），按钮滚出视口才收起 —— 避免「菜单一打开就消失」
   function isClippedByAncestor(menu) {
     var r = menu.getBoundingClientRect();
     var el = menu.parentElement;
@@ -160,36 +146,124 @@
     }
     return false;
   }
-  var CLIP_PROPS = ['position', 'inset', 'transform', 'margin', 'top', 'left', 'maxHeight', 'overflowY'];
-  document.addEventListener('shown.bs.dropdown', function (e) {
-    var group = e.target.closest && e.target.closest('.dropdown, .btn-group, .dropup, .dropstart, .dropend');
-    var menu = group && group.querySelector('.dropdown-menu.show');
-    if (!menu || !isClippedByAncestor(menu)) return;
+  // 顶栏当前吸附在视口顶部时返回其底边（否则返回 0，无需避让）
+  function stickyHeaderBottom() {
+    var hdr = document.querySelector('header.navbar');
+    if (!hdr) return 0;
+    var st = getComputedStyle(hdr);
+    if (st.position !== 'sticky' && st.position !== 'fixed') return 0;
+    var r = hdr.getBoundingClientRect();
+    return (r.top <= 0 && r.bottom > 0) ? r.bottom : 0;
+  }
+  var CLIP_PROPS = ['position', 'inset', 'transform', 'margin', 'top', 'left', 'max-height', 'overflow-y'];
+  var pinned = null; // { menu, toggle }
+
+  // 用 !important 写入：Bootstrap/Popper 会在滚动/resize 时重写这些内联属性，普通赋值会被它覆盖
+  function pin(menu, prop, val) { menu.style.setProperty(prop, val, 'important'); }
+
+  function placeMenu(menu, toggle) {
     var r = menu.getBoundingClientRect();
-    var tr = group.querySelector('[data-bs-toggle="dropdown"]').getBoundingClientRect();
+    var tr = toggle.getBoundingClientRect();
+    var minTop = stickyHeaderBottom() + 4; // 菜单不得压在吸顶顶栏之下
     var vh = window.innerHeight, vw = document.documentElement.clientWidth;
     var h = r.height, w = r.width;
     var top = tr.bottom + 2;
-    if (top + h > vh - 4) top = Math.max(4, tr.top - h - 2); // 向下放不下 → 向上翻
-    if (h > vh - 8) h = vh - 8; // 菜单比视口还高：收口 + 内部滚动
-    if (top + h > vh - 4) top = vh - 4 - h;
+    if (top + h > vh - 4) top = Math.max(minTop, tr.top - h - 2); // 向下放不下 → 向上翻
+    if (h > vh - minTop - 8) h = vh - minTop - 8;                 // 菜单比可用区还高：收口 + 内部滚动
+    if (top + h > vh - 4) top = Math.max(minTop, vh - 4 - h);
+    if (top < minTop) top = minTop;
     var left = /dropdown-menu-end/.test(menu.className) ? tr.right - w : tr.left; // 对齐方式保持 end/start
     if (left < 4) left = 4;
     if (left + w > vw - 4) left = vw - 4 - w;
-    menu.style.position = 'fixed';
-    menu.style.inset = 'auto';
-    menu.style.transform = 'none';
-    menu.style.margin = '0';
-    menu.style.top = Math.round(top) + 'px';
-    menu.style.left = Math.round(left) + 'px';
-    menu.style.maxHeight = Math.round(h) + 'px';
-    menu.style.overflowY = 'auto';
+    pin(menu, 'position', 'fixed');
+    pin(menu, 'inset', 'auto');
+    pin(menu, 'transform', 'none');
+    pin(menu, 'margin', '0');
+    pin(menu, 'top', Math.round(top) + 'px');
+    pin(menu, 'left', Math.round(left) + 'px');
+    pin(menu, 'max-height', Math.round(h) + 'px');
+    pin(menu, 'overflow-y', 'auto');
+  }
+
+  var rafPending = false;
+  function onPinnedScroll() {
+    if (!pinned || rafPending) return;
+    rafPending = true;
+    window.requestAnimationFrame(function () {
+      rafPending = false;
+      if (!pinned) return;
+      var tr = pinned.toggle.getBoundingClientRect();
+      // 所属按钮已滚出视口 → 收起；否则跟随重定位
+      if (tr.bottom < 0 || tr.top > window.innerHeight) {
+        if (window.bootstrap && bootstrap.Dropdown) {
+          var inst = bootstrap.Dropdown.getInstance(pinned.toggle);
+          if (inst) inst.hide();
+        }
+        return;
+      }
+      placeMenu(pinned.menu, pinned.toggle);
+    });
+  }
+
+  document.addEventListener('shown.bs.dropdown', function (e) {
+    var group = e.target.closest && e.target.closest('.dropdown, .btn-group, .dropup, .dropstart, .dropend');
+    var menu = group && group.querySelector('.dropdown-menu.show');
+    if (!menu) return;
+    var toggle = group.querySelector('[data-bs-toggle="dropdown"]');
+    if (!toggle) return;
+    // 一律由本模块按视口坐标定位：Bootstrap/Popper 在表格等复杂容器内算出的偏移经常错位
+    // （实测行菜单被 translate 到按钮左下方数百像素外，且被容器 clip 裁掉）
+    pinned = { menu: menu, toggle: toggle };
+    placeMenu(menu, toggle);
+    window.addEventListener('scroll', onPinnedScroll, true);
   });
   document.addEventListener('hidden.bs.dropdown', function (e) {
     var group = e.target.closest && e.target.closest('.dropdown, .btn-group, .dropup, .dropstart, .dropend');
     var menu = group && group.querySelector('.dropdown-menu');
-    if (!menu) return;
-    CLIP_PROPS.forEach(function (k) { menu.style[k] = ''; });
+    if (menu) CLIP_PROPS.forEach(function (k) { menu.style.removeProperty(k); }); // 连同 !important 一并清除
+    if (pinned) {
+      window.removeEventListener('scroll', onPinnedScroll, true);
+      pinned = null;
+    }
+  });
+
+  // 顶栏高度写入 CSS 变量：供 sticky 表头（top）与下拉避让使用
+  function syncTopbarH() {
+    var hdr = document.querySelector('header.navbar');
+    if (!hdr) return;
+    var h = Math.round(hdr.getBoundingClientRect().height);
+    if (h > 0) document.documentElement.style.setProperty('--wra-topbar-h', h + 'px');
+  }
+  window.addEventListener('resize', syncTopbarH);
+  syncTopbarH();
+
+  // ---- Alpine.js 注册（app.js 先于 alpine.min.js 加载，alpine:init 时机可用）----
+  // 主题 store：切换 data-bs-theme + 持久化到 localStorage（与 layout-top 的早期初始化脚本一致）
+  // 菜单搜索组件：按标题文本即时过滤侧边栏导航项
+  document.addEventListener('alpine:init', function () {
+    if (!window.Alpine) return;
+    window.Alpine.store('theme', {
+      dark: document.documentElement.getAttribute('data-bs-theme') === 'dark',
+      toggle: function () {
+        this.dark = !this.dark;
+        var next = this.dark ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-bs-theme', next);
+        try { localStorage.setItem('wra_theme', next); } catch (err) { /* 忽略 */ }
+      },
+    });
+
+    window.Alpine.data('navFilter', function () {
+      return {
+        q: '',
+        apply: function () {
+          var kw = this.q.trim().toLowerCase();
+          document.querySelectorAll('#sidebar-menu .navbar-nav > li').forEach(function (li) {
+            var text = (li.textContent || '').toLowerCase();
+            li.classList.toggle('d-none', !!kw && text.indexOf(kw) === -1);
+          });
+        },
+      };
+    });
   });
 
   window.WRA = { showToast: showToast, escapeHtml: escapeHtml };
