@@ -47,16 +47,19 @@
         <td class="text-end">
           <div class="btn-group btn-group-sm" role="group">
             <% if (u.lo) { %>
-            <button class="btn btn-outline-warning user-act" title="<%= t('users.unlock') %>" data-name="<%= u.n %>" data-action="unlock">
+            <button class="btn btn-outline-warning user-act" title="<%= t('users.unlock') %>" data-name="<%= u.n %>" data-action="unlock"
+                    @click="askAction($el.dataset.name, $el.dataset.action)">
               <i class="ti ti-lock-open"></i>
             </button>
             <% } %>
             <% if (!u.e && u.n !== 'Guest') { %>
-            <button class="btn btn-outline-success user-act" title="<%= t('users.enable') %>" data-name="<%= u.n %>" data-action="enable">
+            <button class="btn btn-outline-success user-act" title="<%= t('users.enable') %>" data-name="<%= u.n %>" data-action="enable"
+                    @click="askAction($el.dataset.name, $el.dataset.action)">
               <i class="ti ti-user-check"></i>
             </button>
             <% } %>
-            <button class="btn btn-outline-azure user-pwd" title="<%= t('users.resetPwd') %>" data-name="<%= u.n %>">
+            <button class="btn btn-outline-azure user-pwd" title="<%= t('users.resetPwd') %>" data-name="<%= u.n %>"
+                    @click="openPwd($el.dataset.name)">
               <i class="ti ti-key"></i>
             </button>
           </div>

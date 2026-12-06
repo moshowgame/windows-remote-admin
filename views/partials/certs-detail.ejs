@@ -26,16 +26,19 @@
 </div>
 <div class="hr-text my-2"><%= t('certs.actions') %></div>
 <div class="d-flex gap-2 flex-wrap">
-  <a href="#" class="btn btn-sm btn-outline-secondary certs-export-cer" data-store="<%= store %>" data-tp="<%= c.tp %>">
+  <%# .cer 为普通下载链接；.pfx / 删除走页面 Alpine 方法 %>
+  <a href="/certs/export/cer?store=<%= store %>&tp=<%= c.tp %>" class="btn btn-sm btn-outline-secondary certs-export-cer">
     <i class="ti ti-download me-1"></i><%= t('certs.exportCer') %>
   </a>
   <% if (c.pk) { %>
-  <a href="#" class="btn btn-sm btn-outline-secondary certs-export-pfx" data-store="<%= store %>" data-tp="<%= c.tp %>">
+  <a href="#" class="btn btn-sm btn-outline-secondary certs-export-pfx" data-store="<%= store %>" data-tp="<%= c.tp %>"
+     @click.prevent="askPfx($el.dataset.store, $el.dataset.tp)">
     <i class="ti ti-package me-1"></i><%= t('certs.exportPfx') %>
   </a>
   <% } %>
   <% if (role !== 'readonly') { %>
-  <button type="button" class="btn btn-sm btn-outline-danger ms-auto certs-del" data-store="<%= store %>" data-tp="<%= c.tp %>">
+  <button type="button" class="btn btn-sm btn-outline-danger ms-auto certs-del" data-store="<%= store %>" data-tp="<%= c.tp %>"
+          @click="askDelete($el.dataset.store, $el.dataset.tp)">
     <i class="ti ti-trash me-1"></i><%= t('certs.delete') %>
   </button>
   <% } %>

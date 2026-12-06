@@ -126,10 +126,12 @@
 
         init: function () {
           var self = this;
-          // hosts 初值取自服务端渲染的 textarea（x-ref）
-          if (this.$refs.hosts) this.hosts = this.$refs.hosts.value;
+          // hosts 初值取自服务端渲染的 textarea（init 阶段 $refs 尚未注册，直接查 DOM）
+          var ta = this.$el.querySelector('textarea');
+          if (ta) this.hosts = ta.value;
           // 备份内容是 JSON：HTMX 以 swap:none 取回，再从 xhr 响应体解析进编辑框
-          this.$el.addEventListener('htmx:afterRequest', function (e) {
+          // 注意：htmx.ajax 未指定 source 时事件派发在 document.body，须监听 body（挂在组件根上收不到）
+          document.body.addEventListener('htmx:afterRequest', function (e) {
             var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
             if (path.indexOf('/dns/backup-content') !== 0) return;
             var xhr = e.detail.xhr;

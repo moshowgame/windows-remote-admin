@@ -88,32 +88,38 @@
           <div class="btn-group btn-group-sm" role="group">
             <% if (running) { %>
             <button type="button" class="btn btn-outline-secondary task-act" title="<%= t('tasks.actStop') %>"
-                    data-action="stop" data-name="<%= x.n %>" data-path="<%= x.p %>">
+                    data-action="stop" data-name="<%= x.n %>" data-path="<%= x.p %>"
+                    @click="askAct($el.dataset.action, $el.dataset.name, $el.dataset.path)">
               <i class="ti ti-player-stop"></i>
             </button>
             <% } else if (!disabled) { %>
             <button type="button" class="btn btn-outline-success task-act" title="<%= t('tasks.actStart') %>"
-                    data-action="start" data-name="<%= x.n %>" data-path="<%= x.p %>">
+                    data-action="start" data-name="<%= x.n %>" data-path="<%= x.p %>"
+                    @click="askAct($el.dataset.action, $el.dataset.name, $el.dataset.path)">
               <i class="ti ti-player-play"></i>
             </button>
             <% } %>
             <% if (disabled) { %>
             <button type="button" class="btn btn-outline-success task-act" title="<%= t('tasks.actEnable') %>"
-                    data-action="enable" data-name="<%= x.n %>" data-path="<%= x.p %>">
+                    data-action="enable" data-name="<%= x.n %>" data-path="<%= x.p %>"
+                    @click="askAct($el.dataset.action, $el.dataset.name, $el.dataset.path)">
               <i class="ti ti-toggle-right"></i>
             </button>
             <% } else { %>
             <button type="button" class="btn btn-outline-secondary task-act" title="<%= t('tasks.actDisable') %>"
-                    data-action="disable" data-name="<%= x.n %>" data-path="<%= x.p %>">
+                    data-action="disable" data-name="<%= x.n %>" data-path="<%= x.p %>"
+                    @click="askAct($el.dataset.action, $el.dataset.name, $el.dataset.path)">
               <i class="ti ti-ban"></i>
             </button>
             <% } %>
             <button type="button" class="btn btn-outline-azure task-edit" title="<%= t('tasks.actEdit') %>"
-                    data-name="<%= x.n %>" data-path="<%= x.p %>">
+                    data-name="<%= x.n %>" data-path="<%= x.p %>"
+                    @click="openXml($el.dataset.name, $el.dataset.path)">
               <i class="ti ti-code"></i>
             </button>
             <button type="button" class="btn btn-outline-danger task-act" title="<%= t('tasks.actDelete') %>"
-                    data-action="delete" data-name="<%= x.n %>" data-path="<%= x.p %>">
+                    data-action="delete" data-name="<%= x.n %>" data-path="<%= x.p %>"
+                    @click="askAct($el.dataset.action, $el.dataset.name, $el.dataset.path)">
               <i class="ti ti-trash"></i>
             </button>
           </div>

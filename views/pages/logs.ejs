@@ -1,255 +1,346 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    skippedLines: t('logs.skippedLines'),
+    grepScanning: t('logs.grepScanning'),
+    grepCanContinue: t('logs.grepCanContinue'),
+    grepDone: t('logs.grepDone'),
+    grepCtx: t('logs.grepCtx'),
+    grepHits: t('logs.grepHits'),
+    grepScanned: t('logs.grepScanned'),
+    pinTitle: t('logs.pinTitle'),
+    remove: t('logs.remove'),
+    continueScan: t('logs.continueScan'),
+    grepFailed: t('logs.grepFailed'),
+    selectFileFirst: t('logs.selectFileFirst'),
+    keyword: keyword,
+  };
+%>
+<script type="application/json" id="logs-i18n"><%- JSON.stringify(I18N) %></script>
 
-<div class="page-header d-print-none mb-3">
-  <div class="row align-items-center g-2">
-    <div class="col">
-      <h2 class="page-title"><i class="ti ti-file-text me-2"></i><%= t('logs.title') %></h2>
-    </div>
-    <div class="col-auto text-secondary small"><%= t('logs.headerHint') %></div>
-  </div>
-</div>
-
-<div class="row g-3">
-  <div class="col-lg-4 order-lg-2">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title"><i class="ti ti-filter me-1"></i><%= t('logs.filesCard') %></h3>
+<div x-data="logsPage()">
+  <div class="page-header d-print-none mb-3">
+    <div class="row align-items-center g-2">
+      <div class="col">
+        <h2 class="page-title"><i class="ti ti-file-text me-2"></i><%= t('logs.title') %></h2>
       </div>
-      <div class="card-body pb-2">
-        <form hx-get="/logs/files" hx-target="#log-file-list" hx-swap="innerHTML" class="mb-2">
-          <input type="hidden" name="keyword" value="<%= keyword %>">
-          <div class="mb-2">
-            <label class="form-label small mb-1"><%= t('logs.scanDir') %></label>
-            <input name="dir" class="form-control form-control-sm font-monospace" value="<%= dir %>" spellcheck="false" autocomplete="off">
-          </div>
-          <div class="row g-2 mb-2">
-            <div class="col-7">
-              <label class="form-label small mb-1"><%= t('logs.fileNamePattern') %></label>
-              <input name="pattern" class="form-control form-control-sm font-monospace" value="<%= pattern %>" placeholder="*.log*" spellcheck="false">
+      <div class="col-auto text-secondary small"><%= t('logs.headerHint') %></div>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-4 order-lg-2">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title"><i class="ti ti-filter me-1"></i><%= t('logs.filesCard') %></h3>
+        </div>
+        <div class="card-body pb-2">
+          <form hx-get="/logs/files" hx-target="#log-file-list" hx-swap="innerHTML" class="mb-2">
+            <input type="hidden" name="keyword" value="<%= keyword %>">
+            <div class="mb-2">
+              <label class="form-label small mb-1"><%= t('logs.scanDir') %></label>
+              <input name="dir" class="form-control form-control-sm font-monospace" value="<%= dir %>" spellcheck="false" autocomplete="off">
             </div>
-            <div class="col-5">
-              <label class="form-label small mb-1"><%= t('logs.recentDays') %></label>
-              <input name="days" type="number" min="1" max="365" class="form-control form-control-sm" value="<%= days %>">
+            <div class="row g-2 mb-2">
+              <div class="col-7">
+                <label class="form-label small mb-1"><%= t('logs.fileNamePattern') %></label>
+                <input name="pattern" class="form-control form-control-sm font-monospace" value="<%= pattern %>" placeholder="*.log*" spellcheck="false">
+              </div>
+              <div class="col-5">
+                <label class="form-label small mb-1"><%= t('logs.recentDays') %></label>
+                <input name="days" type="number" min="1" max="365" class="form-control form-control-sm" value="<%= days %>">
+              </div>
             </div>
+            <button type="submit" class="btn btn-primary btn-sm w-100">
+              <i class="ti ti-search me-1"></i><%= t('logs.scan') %>
+            </button>
+          </form>
+          <div>
+            <label class="form-label small mb-1"><%= t('logs.keywordHighlight') %></label>
+            <input id="log-keyword" class="form-control form-control-sm" value="<%= keyword %>"
+                   placeholder="<%= t('logs.keywordPlaceholder') %>" autocomplete="off"
+                   x-model="keyword" @keydown.enter.prevent="refreshContent()" @change="refreshContent()">
           </div>
-          <button type="submit" class="btn btn-primary btn-sm w-100">
-            <i class="ti ti-search me-1"></i><%= t('logs.scan') %>
-          </button>
-        </form>
-        <div>
-          <label class="form-label small mb-1"><%= t('logs.keywordHighlight') %></label>
-          <input id="log-keyword" class="form-control form-control-sm" value="<%= keyword %>" placeholder="<%= t('logs.keywordPlaceholder') %>" autocomplete="off">
+        </div>
+        <div id="log-file-list" class="card-body pt-0" style="max-height: 55vh; overflow-y: auto">
+          <%- include('../partials/log-file-list') %>
         </div>
       </div>
-      <div id="log-file-list" class="card-body pt-0" style="max-height: 55vh; overflow-y: auto">
-        <%- include('../partials/log-file-list') %>
-      </div>
-    </div>
-  </div>
-
-  <div class="col-lg-8 order-lg-1">
-    <div id="log-content-region">
-      <%- include('../partials/log-content') %>
     </div>
 
-    <div class="card mt-3" id="grep-card">
-      <div class="card-header">
-        <h3 class="card-title"><i class="ti ti-text-search me-1"></i><%= t('logs.grepTitle') %></h3>
-        <span class="text-secondary small ms-2"><%= t('logs.grepHint') %></span>
+    <div class="col-lg-8 order-lg-1">
+      <div id="log-content-region">
+        <%- include('../partials/log-content') %>
       </div>
-      <div class="card-body">
-        <form id="grep-form" autocomplete="off">
-          <div class="row g-2 align-items-end">
-            <div class="col-md-6 col-12">
-              <label class="form-label small mb-1"><%= t('logs.keyword') %></label>
-              <input id="grep-keyword" class="form-control form-control-sm font-monospace" placeholder="<%= t('logs.keywordExample') %>" spellcheck="false">
+
+      <div class="card mt-3" id="grep-card">
+        <div class="card-header">
+          <h3 class="card-title"><i class="ti ti-text-search me-1"></i><%= t('logs.grepTitle') %></h3>
+          <span class="text-secondary small ms-2"><%= t('logs.grepHint') %></span>
+        </div>
+        <div class="card-body">
+          <form id="grep-form" autocomplete="off" @submit.prevent="submitGrep()">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-6 col-12">
+                <label class="form-label small mb-1"><%= t('logs.keyword') %></label>
+                <input id="grep-keyword" class="form-control form-control-sm font-monospace"
+                       placeholder="<%= t('logs.keywordExample') %>" spellcheck="false" x-model="gKeyword">
+              </div>
+              <div class="col-md-2 col-4">
+                <label class="form-label small mb-1"><%= t('logs.contextLines') %></label>
+                <input id="grep-context" type="number" min="0" max="20" value="5" class="form-control form-control-sm"
+                       x-model="gContext">
+              </div>
+              <div class="col-md-2 col-4">
+                <label class="form-label small mb-1"><%= t('logs.batchLimit') %></label>
+                <input id="grep-limit" type="number" min="1" max="200" value="50" class="form-control form-control-sm"
+                       x-model="gLimit">
+              </div>
+              <div class="col-md-2 col-4">
+                <button type="submit" class="btn btn-primary btn-sm w-100" id="grep-submit">
+                  <i class="ti ti-search me-1"></i><%= t('logs.search') %>
+                </button>
+              </div>
             </div>
-            <div class="col-md-2 col-4">
-              <label class="form-label small mb-1"><%= t('logs.contextLines') %></label>
-              <input id="grep-context" type="number" min="0" max="20" value="5" class="form-control form-control-sm">
-            </div>
-            <div class="col-md-2 col-4">
-              <label class="form-label small mb-1"><%= t('logs.batchLimit') %></label>
-              <input id="grep-limit" type="number" min="1" max="200" value="50" class="form-control form-control-sm">
-            </div>
-            <div class="col-md-2 col-4">
-              <button type="submit" class="btn btn-primary btn-sm w-100" id="grep-submit">
-                <i class="ti ti-search me-1"></i><%= t('logs.search') %>
-              </button>
-            </div>
+          </form>
+          <% /* 结果块：可固定/删除/继续扫描，新搜索自动移除未固定的旧块 */ %>
+          <div id="grep-results" class="mt-3">
+            <div class="text-secondary small" x-cloak x-show="needFile" x-text="T.selectFileFirst"></div>
+            <template x-for="b in blocks" :key="b.id">
+              <div class="card card-sm mb-2 grep-block" :id="'grep-block-' + b.id" :class="{ 'grep-pinned': b.pinned }">
+                <div class="card-header py-1 px-2 d-flex align-items-center">
+                  <i class="ti ti-text-search text-secondary me-1"></i>
+                  <span class="grep-meta small text-secondary text-truncate flex-grow-1" x-text="meta(b)"></span>
+                  <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-pin" :title="T.pinTitle"
+                          @click="togglePin(b.id)">
+                    <i class="ti" :class="b.pinned ? 'ti-pin-filled text-warning' : 'ti-pin'"></i>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-remove" :title="T.remove"
+                          @click="removeBlock(b.id)">
+                    <i class="ti ti-x"></i>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost-secondary m-1 grep-more"
+                          x-show="b.hasMore && !b.busy && !b.done" @click="scan(b.id)">
+                    <i class="ti ti-player-play me-1"></i><%= t('logs.continueScan') %>
+                  </button>
+                </div>
+                <div class="card-body p-0">
+                  <div class="log-view grep-view">
+                    <div class="grep-body">
+                      <% /* 匹配片段 <mark> 高亮：全部走 x-text，避免 HTML 拼接注入 */ %>
+                      <template x-for="(seg, si) in b.segs" :key="si">
+                        <div :class="seg.skip != null ? 'text-secondary text-center small my-1'
+                                  : (seg.m ? 'log-line log-grep-hit' : 'log-line log-grep-ctx')">
+                          <template x-if="seg.skip != null">
+                            <span x-text="T.skippedLines.replace('{n}', seg.skip)"></span>
+                          </template>
+                          <template x-if="seg.skip == null">
+                            <span>
+                              <template x-for="(p, pi) in seg.parts" :key="pi">
+                                <mark x-show="p.hit" x-text="p.t"></mark>
+                              </template>
+                              <template x-for="(p, pi) in seg.parts" :key="pi">
+                                <span x-show="!p.hit" x-text="p.t"></span>
+                              </template>
+                            </span>
+                          </template>
+                        </div>
+                      </template>
+                      <div class="text-danger small p-2" x-show="b.err" x-text="b.err"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
-        </form>
-        <div id="grep-results" class="mt-3"></div>
+        </div>
       </div>
     </div>
   </div>
+
+  <% /* grep 结果是 JSON：HTMX 以 swap:none 取回，响应体由组件解析 */ %>
+  <div id="logs-grep-sink" x-ref="grepSink" class="d-none"></div>
 </div>
 
 <script>
-  /* Grep 搜索：结果块（可固定/删除/继续扫描），新搜索自动移除未固定的旧块 */
-  (function () {
-    'use strict';
-    var form = document.getElementById('grep-form');
-    var results = document.getElementById('grep-results');
-    if (!form || !results) return;
+  // 页面组件：状态全部声明式（x-data），服务端交互统一走 HTMX（hx-get / htmx.ajax）
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('logs-i18n').textContent);
 
-    var blocks = {}; // id -> { el, body, keyword, context, start, total, scanned, hasMore, busy, done }
-    var seq = 0;
+    Alpine.data('logsPage', function () {
+      return {
+        T: i18n,
 
-    function file() {
-      var card = document.getElementById('log-card');
-      return card ? (card.dataset.file || '') : '';
-    }
+        // 关键词高亮（回车/失焦后按当前文件重新拉取内容，含高亮与 SSE 重挂载）
+        keyword: i18n.keyword,
 
-    function fmtMB(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+        // Grep 搜索表单
+        gKeyword: '',
+        gContext: 5,
+        gLimit: 50,
+        needFile: false,
 
-    /* 渲染行：匹配片段 <mark> 高亮（DOM 构建 + textContent 防注入） */
-    function renderSegments(container, segments, keyword) {
-      var kw = keyword.toLowerCase();
-      segments.forEach(function (seg) {
-        var d = document.createElement('div');
-        if (seg.skip != null) {
-          d.className = 'text-secondary text-center small my-1';
-          d.textContent = '<%= t("logs.skippedLines") %>'.replace('{n}', seg.skip);
-          container.appendChild(d);
-          return;
-        }
-        d.className = seg.m ? 'log-line log-grep-hit' : 'log-line log-grep-ctx';
-        var lower = seg.t.toLowerCase(), i = 0;
-        while (true) {
-          var idx = kw ? lower.indexOf(kw, i) : -1;
-          if (idx < 0) { d.appendChild(document.createTextNode(seg.t.slice(i))); break; }
-          if (idx > i) d.appendChild(document.createTextNode(seg.t.slice(i, idx)));
-          var mark = document.createElement('mark');
-          mark.textContent = seg.t.slice(idx, idx + kw.length);
-          d.appendChild(mark);
-          i = idx + kw.length;
-        }
-        container.appendChild(d);
-      });
-    }
+        // Grep 结果块
+        blocks: [],
+        seq: 0,
 
-    function header(block) {
-      var st = block.done ? (block.endReached ? '<%= t("logs.grepDone") %>' : '<%= t("logs.grepCanContinue") %>') : '<%= t("logs.grepScanning") %>';
-      return block.keyword + ' · ' + '<%= t("logs.grepCtx") %>'.replace('{n}', block.context) +
-             ' · ' + '<%= t("logs.grepHits") %>'.replace('{n}', block.total) +
-             ' · ' + '<%= t("logs.grepScanned") %>'.replace('{n}', fmtMB(block.scanned)) + ' · ' + st;
-    }
+        init: function () {
+          var self = this;
+          // grep 响应（JSON）统一在 afterRequest 里按请求路径匹配回对应结果块
+          this.$el.addEventListener('htmx:afterRequest', function (e) {
+            var detail = e.detail || {};
+            var path = (detail.pathInfo && detail.pathInfo.requestPath) || '';
+            if (path.indexOf('/logs/grep') !== 0) return;
+            for (var i = 0; i < self.blocks.length; i++) {
+              if (self.blocks[i].pendingPath === path) { self.onGrep(i, detail); return; }
+            }
+          });
+          // 行内已展示失败原因，标记后跳过 app.js 的全局错误 toast，避免重复提示
+          this.$el.addEventListener('htmx:responseError', function (e) {
+            var detail = e.detail || {};
+            var path = (detail.pathInfo && detail.pathInfo.requestPath) ||
+              (detail.requestConfig && detail.requestConfig.path) || '';
+            if (path.indexOf('/logs/grep') === 0) detail.wraHandled = true;
+          });
+        },
 
-    function refreshHeader(block) {
-      block.el.querySelector('.grep-meta').textContent = header(block);
-      var btn = block.el.querySelector('.grep-more');
-      if (btn) btn.classList.toggle('d-none', !block.hasMore || block.busy || block.done);
-    }
+        // ---- 内容区刷新 ----
+        currentFile: function () {
+          var card = document.getElementById('log-card');
+          return card ? (card.dataset.file || '') : '';
+        },
+        refreshContent: function () {
+          var file = this.currentFile();
+          if (!file) return;
+          htmx.ajax('GET', '/logs/content', {
+            values: { file: file, keyword: this.keyword },
+            target: '#log-content-region',
+            swap: 'innerHTML',
+          }).catch(function () { /* 失败提示由全局兜底 */ });
+        },
 
-    function createBlock(keyword, context) {
-      var id = 'g' + (++seq);
-      var el = document.createElement('div');
-      el.className = 'card card-sm mb-2 grep-block';
-      el.innerHTML =
-        '<div class="card-header py-1 px-2 d-flex align-items-center">' +
-        '  <i class="ti ti-text-search text-secondary me-1"></i>' +
-        '  <span class="grep-meta small text-secondary text-truncate flex-grow-1"></span>' +
-        '  <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-pin" title="<%= t("logs.pinTitle") %>"><i class="ti ti-pin"></i></button>' +
-        '  <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-remove" title="<%= t("logs.remove") %>"><i class="ti ti-x"></i></button>' +
-        '</div>' +
-        '<div class="card-body p-0"><div class="log-view grep-view"><div class="grep-body"></div></div></div>';
-      el.dataset.id = id;
-      el.querySelector('.grep-pin').addEventListener('click', function () {
-        var pinned = el.classList.toggle('grep-pinned');
-        this.innerHTML = pinned ? '<i class="ti ti-pin-filled text-warning"></i>' : '<i class="ti ti-pin"></i>';
-      });
-      el.querySelector('.grep-remove').addEventListener('click', function () {
-        delete blocks[id];
-        el.remove();
-      });
-      var more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'btn btn-sm btn-ghost-secondary d-none m-1 grep-more';
-      more.innerHTML = '<i class="ti ti-player-play me-1"></i><%= t("logs.continueScan") %>';
-      more.addEventListener('click', function () { scan(id); });
-      el.querySelector('.card-header').appendChild(more);
-      results.appendChild(el);
-      var block = blocks[id] = { el: el, body: el.querySelector('.grep-body'), keyword: keyword, context: context, start: 0, total: 0, scanned: 0, hasMore: false, busy: false, done: false };
-      refreshHeader(block);
-      return block;
-    }
-
-    function scan(id) {
-      var block = blocks[id];
-      if (!block || block.busy) return;
-      block.busy = true;
-      refreshHeader(block);
-      var url = '/logs/grep?file=' + encodeURIComponent(file()) +
-        '&keyword=' + encodeURIComponent(block.keyword) +
-        '&context=' + block.context + '&limit=' + limitInput.value + '&start=' + block.start;
-      fetch(url, { headers: { Accept: 'application/json' } })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function (data) {
-          renderSegments(block.body, data.segments || [], block.keyword);
-          block.start = data.next || 0;
-          block.total += data.matches || 0;
-          block.scanned += data.scanned || 0;
-          block.hasMore = !!data.hasMore;
-          block.done = !!data.endReached;
-          block.endReached = !!data.endReached;
-        })
-        .catch(function (err) {
-          var d = document.createElement('div');
-          d.className = 'text-danger small p-2';
-          d.textContent = '<%= t("logs.grepFailed") %>'.replace('{n}', err.message);
-          block.body.appendChild(d);
-        })
-        .finally(function () {
-          block.busy = false;
-          refreshHeader(block);
-        });
-    }
-
-    var limitInput = document.getElementById('grep-limit');
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var f = file();
-      var keyword = document.getElementById('grep-keyword').value.trim();
-      if (!f) { results.innerHTML = '<div class="text-secondary small"><%= t("logs.selectFileFirst") %></div>'; return; }
-      if (!keyword) return;
-      // 移除未固定的旧块（固定的保留，可对照多个关键字）
-      Object.keys(blocks).forEach(function (id) {
-        if (!blocks[id].el.classList.contains('grep-pinned')) {
-          blocks[id].el.remove();
-          delete blocks[id];
-        }
-      });
-      var context = Math.max(0, Math.min(parseInt(document.getElementById('grep-context').value, 10) || 5, 20));
-      var block = createBlock(keyword, context);
-      scan(block.el.dataset.id);
+        // ---- Grep 搜索 ----
+        submitGrep: function () {
+          var file = this.currentFile();
+          var keyword = String(this.gKeyword || '').trim();
+          if (!file) { this.blocks = []; this.needFile = true; return; }
+          this.needFile = false;
+          if (!keyword) return;
+          // 移除未固定的旧块（固定的保留，可对照多个关键字）
+          this.blocks = this.blocks.filter(function (b) { return b.pinned; });
+          var context = Math.max(0, Math.min(parseInt(this.gContext, 10) || 5, 20));
+          var b = {
+            id: 'g' + (++this.seq),
+            keyword: keyword,
+            context: context,
+            start: 0,
+            total: 0,
+            scanned: 0,
+            hasMore: false,
+            busy: false,
+            done: false,
+            endReached: false,
+            pinned: false,
+            segs: [],
+            err: '',
+            pendingPath: '',
+          };
+          this.blocks.push(b);
+          // 一律通过响应式数组取回块对象再改写，保证模板能感知状态变化
+          this.scan(b.id);
+        },
+        blockIndex: function (id) {
+          for (var i = 0; i < this.blocks.length; i++) {
+            if (this.blocks[i].id === id) return i;
+          }
+          return -1;
+        },
+        togglePin: function (id) {
+          var i = this.blockIndex(id);
+          if (i < 0) return;
+          this.blocks[i].pinned = !this.blocks[i].pinned;
+        },
+        removeBlock: function (id) {
+          var i = this.blockIndex(id);
+          if (i < 0) return;
+          this.blocks.splice(i, 1);
+        },
+        scan: function (id) {
+          var i = this.blockIndex(id);
+          if (i < 0) return;
+          var b = this.blocks[i];
+          if (b.busy) return;
+          b.busy = true;
+          var path = '/logs/grep?file=' + encodeURIComponent(this.currentFile()) +
+            '&keyword=' + encodeURIComponent(b.keyword) +
+            '&context=' + b.context + '&limit=' + this.gLimit + '&start=' + b.start;
+          b.pendingPath = path;
+          // 以结果块自身为请求源，多块可并行扫描且互不排队覆盖
+          this.$nextTick(function () {
+            htmx.ajax('GET', path, {
+              source: '#grep-block-' + id, target: '#logs-grep-sink', swap: 'none',
+            }).catch(function () { /* 失败在 afterRequest 里按状态码处理 */ });
+          });
+        },
+        onGrep: function (i, detail) {
+          var b = this.blocks[i];
+          if (!b) return;
+          var xhr = detail.xhr;
+          b.busy = false;
+          b.pendingPath = '';
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              var data = JSON.parse(xhr.responseText);
+              b.segs = b.segs.concat(this.mapSegments(data.segments || [], b.keyword));
+              b.start = data.next || 0;
+              b.total += data.matches || 0;
+              b.scanned += data.scanned || 0;
+              b.hasMore = !!data.hasMore;
+              b.done = !!data.endReached;
+              b.endReached = !!data.endReached;
+            } catch (err) {
+              b.err = this.T.grepFailed.replace('{n}', err.message);
+            }
+          } else {
+            b.err = this.T.grepFailed.replace('{n}', 'HTTP ' + xhr.status);
+          }
+        },
+        // 片段 → 可渲染结构：命中片段拆成 {t, hit} 片段数组（文本由 x-text 输出，防注入）
+        mapSegments: function (segments, keyword) {
+          var self = this;
+          return segments.map(function (seg) {
+            if (seg.skip != null) return { skip: seg.skip };
+            return { m: !!seg.m, parts: self.splitHits(String(seg.t == null ? '' : seg.t), keyword) };
+          });
+        },
+        splitHits: function (text, keyword) {
+          var kw = String(keyword || '').toLowerCase();
+          if (!kw) return [{ t: text, hit: false }];
+          var lower = text.toLowerCase();
+          var out = [];
+          var i = 0;
+          while (true) {
+            var idx = lower.indexOf(kw, i);
+            if (idx < 0) { out.push({ t: text.slice(i), hit: false }); break; }
+            if (idx > i) out.push({ t: text.slice(i, idx), hit: false });
+            out.push({ t: text.slice(idx, idx + kw.length), hit: true });
+            i = idx + kw.length;
+          }
+          return out;
+        },
+        fmtMB: function (n) {
+          return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+        },
+        meta: function (b) {
+          var st = b.done ? (b.endReached ? this.T.grepDone : this.T.grepCanContinue) : this.T.grepScanning;
+          return b.keyword + ' · ' + this.T.grepCtx.replace('{n}', b.context) +
+            ' · ' + this.T.grepHits.replace('{n}', b.total) +
+            ' · ' + this.T.grepScanned.replace('{n}', this.fmtMB(b.scanned)) + ' · ' + st;
+        },
+      };
     });
-  })();
-</script>
-
-<script>
-  /* 关键词回车 → 按当前文件重新拉取内容（含高亮与 SSE 重挂载） */
-  (function () {
-    'use strict';
-    var input = document.getElementById('log-keyword');
-    if (!input) return;
-
-    function refresh() {
-      var card = document.getElementById('log-card');
-      var file = card ? card.dataset.file : '';
-      if (!file) return;
-      htmx.ajax('GET', '/logs/content', {
-        values: { file: file, keyword: input.value },
-        target: '#log-content-region',
-        swap: 'innerHTML',
-      });
-    }
-
-    input.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); refresh(); }
-    });
-    input.addEventListener('change', refresh);
-  })();
+  });
 </script>
 
 <%- include('../layouts/layout-bottom') %>

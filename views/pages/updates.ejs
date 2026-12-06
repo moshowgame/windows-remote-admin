@@ -1,61 +1,82 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    filterCount: t('updates.filterCount'),
+  };
+%>
+<script type="application/json" id="updates-i18n"><%- JSON.stringify(I18N) %></script>
 
-<div class="page-header d-print-none mb-2">
-  <div class="row align-items-center g-2">
-    <div class="col">
-      <h2 class="page-title"><i class="ti ti-package me-2"></i><%= t('updates.title') %></h2>
-    </div>
-    <div class="col-auto text-secondary small">
-      <%= t('updates.subtitle') %>
+<div x-data="updatesPage()">
+
+  <div class="page-header d-print-none mb-2">
+    <div class="row align-items-center g-2">
+      <div class="col">
+        <h2 class="page-title"><i class="ti ti-package me-2"></i><%= t('updates.title') %></h2>
+      </div>
+      <div class="col-auto text-secondary small">
+        <%= t('updates.subtitle') %>
+      </div>
     </div>
   </div>
-</div>
 
-<div class="card">
-  <div class="card-header d-flex flex-wrap align-items-center py-2 gap-2">
-    <input id="updates-kw" class="form-control form-control-sm" type="search"
-           placeholder="<%= t('updates.searchPlaceholder') %>" style="max-width:260px;">
-    <button id="updates-refresh" class="btn btn-sm btn-outline-secondary" type="button">
-      <i class="ti ti-refresh me-1"></i><%= t('updates.refresh') %>
-    </button>
-    <span id="updates-filter-count" class="text-secondary small ms-1"></span>
-  </div>
-  <div id="updates-box" hx-get="/updates/list" hx-trigger="refresh from:body" hx-swap="innerHTML">
-    <%- include('../partials/updates-list', { items: items, total: total, t: t, role: role }) %>
+  <div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center py-2 gap-2">
+      <%# 前端过滤（更新量大，避免每次按键都请求服务端）；行显隐由 partial 内 x-show 决定 %>
+      <input id="updates-kw" class="form-control form-control-sm" type="search" x-model="kw"
+             placeholder="<%= t('updates.searchPlaceholder') %>" style="max-width:260px;">
+      <button id="updates-refresh" class="btn btn-sm btn-outline-secondary" type="button" @click="refresh()">
+        <i class="ti ti-refresh me-1"></i><%= t('updates.refresh') %>
+      </button>
+      <span id="updates-filter-count" class="text-secondary small ms-1" x-text="filterCount"></span>
+    </div>
+    <!-- 列表区：刷新由 htmx.ajax 换片 -->
+    <div id="updates-box">
+      <%- include('../partials/updates-list', { items: items, total: total, t: t, role: role }) %>
+    </div>
   </div>
 </div>
 
 <script>
-  document.addEventListener('DOMContentLoaded', function () {
-    // 前端过滤（更新量大，避免每次按键都请求服务端）
-    var kwInput = document.getElementById('updates-kw');
-    var countEl = document.getElementById('updates-filter-count');
+  // 页面组件：过滤状态声明式（x-data / x-show），刷新走 HTMX
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('updates-i18n').textContent);
 
-    function applyFilter() {
-      var kw = kwInput.value.trim().toLowerCase();
-      var rows = document.querySelectorAll('#updates-box .updates-row');
-      var shown = 0;
-      rows.forEach(function (tr) {
-        var hit = !kw || tr.textContent.toLowerCase().includes(kw);
-        tr.style.display = hit ? '' : 'none';
-        if (hit) shown++;
-      });
-      var total = rows.length;
-      countEl.textContent = kw
-        ? '<%= t("updates.filterCount").replace("{n}", "SHOWN").replace("{total}", "TOTAL") %>'
-            .replace('SHOWN', String(shown)).replace('TOTAL', String(total))
-        : '';
-    }
-    kwInput.addEventListener('input', applyFilter);
-    applyFilter();
+    Alpine.data('updatesPage', function () {
+      return {
+        T: i18n,
+        kw: '',
+        rev: 0, // 列表片段替换后自增，驱动计数重算
 
-    // 刷新（重新拉取已安装更新列表）
-    document.getElementById('updates-refresh').addEventListener('click', function () {
-      htmx.ajax('GET', '/updates/list', '#updates-box');
-    });
-    // 刷新后重挂过滤（片段替换后行集合变化）
-    document.body.addEventListener('htmx:afterSwap', function (e) {
-      if (e.target && e.target.id === 'updates-box') applyFilter();
+        init: function () {
+          var self = this;
+          this.$el.addEventListener('htmx:afterSwap', function (e) {
+            var t = e.detail && e.detail.target;
+            if (t && t.id === 'updates-box') self.rev++;
+          });
+        },
+
+        // 单行是否命中关键字（供 partial 内 x-show 使用）
+        rowMatch: function (el) {
+          var k = String(this.kw || '').trim().toLowerCase();
+          return !k || (el.textContent || '').toLowerCase().indexOf(k) !== -1;
+        },
+
+        get filterCount() {
+          var _rev = this.rev; // 依赖片段替换
+          var k = String(this.kw || '').trim().toLowerCase();
+          if (!k) return '';
+          var rows = document.querySelectorAll('#updates-box .updates-row');
+          var shown = 0;
+          rows.forEach(function (tr) {
+            if ((tr.textContent || '').toLowerCase().indexOf(k) !== -1) shown++;
+          });
+          return this.T.filterCount.replace('{n}', String(shown)).replace('{total}', String(rows.length));
+        },
+
+        // 刷新（重新拉取已安装更新列表）
+        refresh: function () { htmx.ajax('GET', '/updates/list', '#updates-box'); },
+      };
     });
   });
 </script>

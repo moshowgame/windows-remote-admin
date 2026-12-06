@@ -1,4 +1,20 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    historyEmpty: t('console.historyEmpty'),
+    cleared: t('console.cleared'),
+    jobEmpty: t('console.jobEmpty'),
+    jobCreated: t('console.jobCreated'),
+    jobSubmitFailed: t('console.jobSubmitFailed'),
+    jobEof: t('console.jobEof'),
+    jobTrimmed: t('console.jobTrimmed'),
+    hintDirect: t('console.hintDirect'),
+    hintJob: t('console.hintJob'),
+    hintScript: t('console.hintScript'),
+  };
+%>
+<script type="application/json" id="console-i18n"><%- JSON.stringify(I18N) %></script>
 
 <div class="page-header d-print-none mb-2">
   <div class="row align-items-center g-2">
@@ -11,653 +27,688 @@
   </div>
 </div>
 
-<!-- 终端高度拖拽条：拖动调整终端/任务面板高度（localStorage 记忆），双击恢复视口自适应 -->
-<div id="console-resizer" class="wra-term-resizer d-none d-lg-flex" title="<%= t('console.resizeHint') %>" role="separator" aria-orientation="horizontal" tabindex="0">
-  <i class="ti ti-grip-horizontal"></i>
-</div>
+<div x-data="consolePage()"
+     x-effect="document.body.classList.toggle('modal-open', cancelOpen || outOpen)"
+     @pointermove.window="onResize($event)"
+     @pointerup.window="endResize()">
 
-<div class="row g-3 wra-console-row">
-  <!-- 右侧：后台长任务（与终端输出等高，列表内部滚动） -->
-  <div class="col-lg-3 order-lg-2 wra-console-side">
-    <% if (role === 'readonly') { %>
-    <div class="card">
-      <div class="card-body p-3 text-center text-secondary">
-        <i class="ti ti-lock fs-2 d-block mb-2"></i>
-        <%= t('console.readonlyBlocked') %>
-      </div>
-    </div>
-    <!-- 后台长任务：只读账号仅可查看 -->
-    <div class="card mt-3">
-      <div class="card-header d-flex align-items-center py-2">
-        <h3 class="card-title me-2"><i class="ti ti-list-check me-1"></i><%= t('console.jobsTitle') %></h3>
-        <button id="jobs-refresh" class="btn btn-sm btn-outline-secondary ms-auto" type="button">
-          <i class="ti ti-refresh me-1"></i><%= t('console.jobsRefresh') %>
-        </button>
-      </div>
-      <div id="jobs-panel" class="wra-jobs-scroll" hx-get="/console/jobs" hx-trigger="load" hx-swap="innerHTML">
-        <div class="p-3 text-secondary small"><i class="ti ti-loader-2 me-1"></i><%= t('console.jobsLoading') %></div>
-      </div>
-    </div>
-    <% } else { %>
-    <div class="card">
-      <div class="card-header d-flex align-items-center py-2">
-        <h3 class="card-title me-2"><i class="ti ti-list-check me-1"></i><%= t('console.jobsTitle') %></h3>
-        <button id="jobs-refresh" class="btn btn-sm btn-outline-secondary ms-auto" type="button">
-          <i class="ti ti-refresh me-1"></i><%= t('console.jobsRefresh') %>
-        </button>
-      </div>
-      <div id="jobs-panel" class="wra-jobs-scroll" hx-get="/console/jobs" hx-trigger="load" hx-swap="innerHTML">
-        <div class="p-3 text-secondary small"><i class="ti ti-loader-2 me-1"></i><%= t('console.jobsLoading') %></div>
-      </div>
-    </div>
-    <% } %>
+  <!-- 终端高度拖拽条：拖动调整终端/任务面板高度（localStorage 记忆），双击恢复视口自适应 -->
+  <div id="console-resizer" class="wra-term-resizer d-none d-lg-flex" title="<%= t('console.resizeHint') %>"
+       role="separator" aria-orientation="horizontal" tabindex="0"
+       @pointerdown="startResize($event)" @dblclick="resetHeight()">
+    <i class="ti ti-grip-horizontal"></i>
   </div>
 
-  <!-- 左侧：终端输出 + 输入行 -->
-  <div class="col-lg-9 order-lg-1 wra-console-main">
-    <div class="card">
-      <div class="card-header d-flex align-items-center position-relative">
-        <h3 class="card-title"><i class="ti ti-square-rounded-letter-p me-1"></i><%= t('console.output') %></h3>
-        <% if (role !== 'readonly') { %>
-        <button id="console-history-btn" class="btn btn-sm btn-outline-secondary ms-auto" type="button" title="<%= t('console.historyPanel') %>">
-          <i class="ti ti-history me-1"></i><%= t('console.historyPanel') %>
-        </button>
-        <div id="console-history-panel" class="wra-history-panel d-none"></div>
-        <% } %>
-        <button id="console-clear" class="btn btn-sm btn-outline-secondary <%= role !== 'readonly' ? 'ms-1' : 'ms-auto' %>" type="button">
-          <i class="ti ti-eraser me-1"></i><%= t('console.clear') %>
-        </button>
-      </div>
-      <div class="card-body p-0">
-        <div id="terminal-box" class="wra-terminal">
-          <div id="console-output">
-            <div class="wra-term-block text-secondary"><%= t('console.ready') %></div>
-          </div>
-        </div>
-        <% if (role !== 'readonly') { %>
-        <% /* 脚本模式编辑区：勾选「脚本模式」后替换输出框，多行脚本在此编辑，点「执行」提交 */ %>
-        <textarea id="job-script-editor" class="wra-script-editor d-none" rows="10"
-                  spellcheck="false" placeholder="<%= t('console.jobScriptPlaceholder') %>"></textarea>
-        <% /* 输入行内嵌终端卡体：深色一体、textarea 支持多行（Enter 执行 / Shift+Enter 换行） */ %>
-        <form id="console-form" hx-post="/console/execute" hx-target="#console-output"
-              hx-swap="beforeend scroll:#terminal-box:bottom"
-              hx-disabled-elt="find button[type=submit]"
-              class="wra-term-input-row">
-          <span class="wra-term-prompt font-monospace">PS&gt;</span>
-          <textarea name="command" id="console-input" class="wra-term-input font-monospace" rows="1"
-                    autocomplete="off" spellcheck="false"
-                    placeholder="<%= t('console.placeholder') %>" autofocus></textarea>
-          <button type="submit" class="btn btn-primary btn-sm px-3 align-self-center">
-            <i class="ti ti-player-play me-1"></i><%= t('console.run') %>
-          </button>
-          <div id="console-ac" class="wra-ac d-none"></div>
-        </form>
-        <% /* 后台任务选项条（卡体底部）：作用于终端输入框——勾选后点击「执行」即把输入提交为后台长任务 */ %>
-        <div class="d-flex flex-wrap align-items-center gap-3 px-2 py-1 border-top">
-          <div class="form-check mb-0">
-            <input class="form-check-input" type="checkbox" id="job-enabled">
-            <label class="form-check-label small" for="job-enabled"><%= t('console.jobRunAs') %></label>
-          </div>
-          <div class="d-none d-flex align-items-center gap-1" id="job-timeout-wrap">
-            <span class="text-secondary small"><%= t('console.jobTimeoutLabel') %></span>
-            <select id="job-timeout" class="form-select form-select-sm w-auto">
-              <option value="600000">10min</option>
-              <option value="1800000" selected>30min</option>
-              <option value="3600000">1h</option>
-              <option value="21600000">6h</option>
-              <option value="86400000">24h</option>
-            </select>
-          </div>
-          <div class="form-check mb-0 d-none" id="job-script-wrap">
-            <input class="form-check-input" type="checkbox" id="job-script-mode">
-            <label class="form-check-label small" for="job-script-mode"><%= t('console.jobScriptMode') %></label>
-          </div>
-          <span id="job-submit-hint" class="ms-auto small text-secondary pe-1"><%= t('console.hintDirect') %></span>
-        </div>
-        <% } %>
-      </div>
+  <div class="row g-3 wra-console-row">
+    <!-- 右侧：后台长任务（与终端输出等高，列表内部滚动） -->
+    <div class="col-lg-3 order-lg-2 wra-console-side">
       <% if (role === 'readonly') { %>
-      <div class="card-footer p-2">
-        <div class="alert alert-warning mb-0 py-2 text-center">
-          <i class="ti ti-lock me-1"></i><%= t('console.readonlyPrefix') %><strong><%= t('common.roleReadonly') %></strong><%= t('console.readonlySuffix') %>
+      <div class="card">
+        <div class="card-body p-3 text-center text-secondary">
+          <i class="ti ti-lock fs-2 d-block mb-2"></i>
+          <%= t('console.readonlyBlocked') %>
+        </div>
+      </div>
+      <!-- 后台长任务：只读账号仅可查看 -->
+      <div class="card mt-3">
+        <div class="card-header d-flex align-items-center py-2">
+          <h3 class="card-title me-2"><i class="ti ti-list-check me-1"></i><%= t('console.jobsTitle') %></h3>
+          <button id="jobs-refresh" class="btn btn-sm btn-outline-secondary ms-auto" type="button"
+                  hx-get="/console/jobs" hx-target="#jobs-panel" hx-swap="innerHTML">
+            <i class="ti ti-refresh me-1"></i><%= t('console.jobsRefresh') %>
+          </button>
+        </div>
+        <div id="jobs-panel" x-ref="jobsPanel" class="wra-jobs-scroll"
+             hx-get="/console/jobs" hx-trigger="load, console-jobs-refresh from:body" hx-swap="innerHTML"
+             @click="onJobsClick($event)">
+          <div class="p-3 text-secondary small"><i class="ti ti-loader-2 me-1"></i><%= t('console.jobsLoading') %></div>
+        </div>
+      </div>
+      <% } else { %>
+      <div class="card">
+        <div class="card-header d-flex align-items-center py-2">
+          <h3 class="card-title me-2"><i class="ti ti-list-check me-1"></i><%= t('console.jobsTitle') %></h3>
+          <button id="jobs-refresh" class="btn btn-sm btn-outline-secondary ms-auto" type="button"
+                  hx-get="/console/jobs" hx-target="#jobs-panel" hx-swap="innerHTML">
+            <i class="ti ti-refresh me-1"></i><%= t('console.jobsRefresh') %>
+          </button>
+        </div>
+        <div id="jobs-panel" x-ref="jobsPanel" class="wra-jobs-scroll"
+             hx-get="/console/jobs" hx-trigger="load, console-jobs-refresh from:body" hx-swap="innerHTML"
+             @click="onJobsClick($event)">
+          <div class="p-3 text-secondary small"><i class="ti ti-loader-2 me-1"></i><%= t('console.jobsLoading') %></div>
         </div>
       </div>
       <% } %>
     </div>
-  </div>
-</div>
 
-<!-- 长任务终止确认框（自管理 modal，JS 提升到 body） -->
-<div class="modal" id="job-cancel-modal" tabindex="-1" style="display:none;">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="ti ti-player-stop-filled me-1 text-danger"></i><%= t('console.jobCancelTitle') %></h5>
-        <button type="button" class="btn-close" data-job-dismiss></button>
-      </div>
-      <div class="modal-body">
-        <p class="mb-2"><%= t('console.jobCancelMsg') %></p>
-        <pre class="border rounded p-2 font-monospace small mb-2" id="job-cancel-cmd"
-             style="white-space:pre-wrap;word-break:break-all;"></pre>
-        <pre class="border rounded p-2 font-monospace small text-danger mb-0">taskkill /PID &lt;pid&gt; /T /F</pre>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn" data-job-dismiss><%= t('console.jobClose') %></button>
-        <button type="button" class="btn btn-danger" id="job-cancel-ok"><%= t('console.jobCancel') %></button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- 长任务输出查看器（自管理 modal，SSE 回放 + 实时追加） -->
-<div class="modal" id="job-output-modal" tabindex="-1" style="display:none;">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header py-2">
-        <h5 class="modal-title text-truncate me-2" style="max-width:60vw;">
-          <i class="ti ti-terminal-2 me-1"></i><span id="job-output-title"></span>
-        </h5>
-        <div class="form-check mb-0 ms-auto">
-          <input class="form-check-input" type="checkbox" id="job-output-autoscroll" checked>
-          <label class="form-check-label small" for="job-output-autoscroll"><%= t('console.jobAutoScroll') %></label>
+    <!-- 左侧：终端输出 + 输入行 -->
+    <div class="col-lg-9 order-lg-1 wra-console-main">
+      <div class="card">
+        <div class="card-header d-flex align-items-center position-relative" @click.outside="histOpen = false">
+          <h3 class="card-title"><i class="ti ti-square-rounded-letter-p me-1"></i><%= t('console.output') %></h3>
+          <% if (role !== 'readonly') { %>
+          <button id="console-history-btn" class="btn btn-sm btn-outline-secondary ms-auto" type="button"
+                  title="<%= t('console.historyPanel') %>" @click="toggleHist()">
+            <i class="ti ti-history me-1"></i><%= t('console.historyPanel') %>
+          </button>
+          <% /* 历史面板：最近命令点击回填（最新在上） */ %>
+          <div id="console-history-panel" class="wra-history-panel" x-cloak x-show="histOpen">
+            <template x-for="(c, i) in histList" :key="i">
+              <button type="button" class="wra-history-item font-monospace" x-text="c"
+                      @mousedown.prevent="$event.preventDefault()" @click="pickHistory(c)"></button>
+            </template>
+            <div class="wra-history-empty" x-show="!histList.length" x-text="T.historyEmpty"></div>
+          </div>
+          <% } %>
+          <button id="console-clear" class="btn btn-sm btn-outline-secondary <%= role !== 'readonly' ? 'ms-1' : 'ms-auto' %>"
+                  type="button" @click="clearOutput()">
+            <i class="ti ti-eraser me-1"></i><%= t('console.clear') %>
+          </button>
         </div>
-        <button type="button" class="btn-close ms-2" data-job-dismiss></button>
-      </div>
-      <div class="modal-body p-0">
-        <div id="job-output-body" class="wra-terminal"
-             style="height:auto;max-height:65vh;min-height:320px;white-space:pre-wrap;word-break:break-all;border-radius:0;"></div>
+        <div class="card-body p-0">
+          <div id="terminal-box" x-ref="box" class="wra-terminal" :class="{ 'd-none': jobScriptMode }">
+            <div id="console-output" x-ref="output">
+              <div class="wra-term-block text-secondary"><%= t('console.ready') %></div>
+            </div>
+          </div>
+          <% if (role !== 'readonly') { %>
+          <% /* 脚本模式编辑区：勾选「脚本模式」后替换输出框，多行脚本在此编辑，点「执行」提交 */ %>
+          <textarea id="job-script-editor" x-ref="script" class="wra-script-editor" :class="{ 'd-none': !jobScriptMode }"
+                    rows="10" spellcheck="false" x-model="script"
+                    placeholder="<%= t('console.jobScriptPlaceholder') %>"></textarea>
+          <% /* 输入行内嵌终端卡体：深色一体、textarea 支持多行（Enter 执行 / Shift+Enter 换行） */ %>
+          <form id="console-form" x-ref="form" hx-post="/console/execute" hx-target="#console-output"
+                hx-swap="beforeend scroll:#terminal-box:bottom"
+                hx-disabled-elt="find button"
+                class="wra-term-input-row">
+            <span class="wra-term-prompt font-monospace">PS&gt;</span>
+            <textarea name="command" id="console-input" x-ref="input" class="wra-term-input font-monospace" rows="1"
+                      autocomplete="off" spellcheck="false" x-model="cmd"
+                      @input="onInput()" @keydown="onKey($event)" @focus="loadCompletions()"
+                      placeholder="<%= t('console.placeholder') %>" autofocus></textarea>
+            <button type="button" class="btn btn-primary btn-sm px-3 align-self-center" :disabled="busy"
+                    @click="submit()">
+              <i class="ti ti-player-play me-1"></i><%= t('console.run') %>
+            </button>
+            <% /* 命令自动补全下拉（↑↓ 选择 / Tab 或点击接受 / Esc 关闭） */ %>
+            <div id="console-ac" x-ref="ac" class="wra-ac" x-cloak x-show="acItems.length > 0">
+              <template x-for="(name, i) in acItems" :key="name + '-' + i">
+                <div class="wra-ac-item" :class="{ active: i === acActive }" x-text="name"
+                     @mousedown.prevent="acceptAC(name)"></div>
+              </template>
+            </div>
+          </form>
+          <% /* 后台任务选项条（卡体底部）：作用于终端输入框——勾选后点击「执行」即把输入提交为后台长任务 */ %>
+          <div class="d-flex flex-wrap align-items-center gap-3 px-2 py-1 border-top"
+               x-effect="if (!jobEnabled) jobScriptMode = false">
+            <div class="form-check mb-0">
+              <input class="form-check-input" type="checkbox" id="job-enabled" x-model="jobEnabled">
+              <label class="form-check-label small" for="job-enabled"><%= t('console.jobRunAs') %></label>
+            </div>
+            <div class="d-none d-flex align-items-center gap-1" id="job-timeout-wrap"
+                 :class="{ 'd-none': !jobEnabled }">
+              <span class="text-secondary small"><%= t('console.jobTimeoutLabel') %></span>
+              <select id="job-timeout" class="form-select form-select-sm w-auto" x-model="timeoutMs">
+                <option value="600000">10min</option>
+                <option value="1800000" selected>30min</option>
+                <option value="3600000">1h</option>
+                <option value="21600000">6h</option>
+                <option value="86400000">24h</option>
+              </select>
+            </div>
+            <div class="form-check mb-0 d-none" id="job-script-wrap" :class="{ 'd-none': !jobEnabled }">
+              <input class="form-check-input" type="checkbox" id="job-script-mode" x-model="jobScriptMode">
+              <label class="form-check-label small" for="job-script-mode"><%= t('console.jobScriptMode') %></label>
+            </div>
+            <span id="job-submit-hint" class="ms-auto small text-secondary pe-1" x-text="hintText"><%= t('console.hintDirect') %></span>
+          </div>
+          <% } %>
+        </div>
+        <% if (role === 'readonly') { %>
+        <div class="card-footer p-2">
+          <div class="alert alert-warning mb-0 py-2 text-center">
+            <i class="ti ti-lock me-1"></i><%= t('console.readonlyPrefix') %><strong><%= t('common.roleReadonly') %></strong><%= t('console.readonlySuffix') %>
+          </div>
+        </div>
+        <% } %>
       </div>
     </div>
   </div>
+
+  <% /* 自动补全命令表（JSON）：HTMX 以 swap:none 取回，响应体由组件解析 */ %>
+  <div id="console-ac-sink" x-ref="acSink" class="d-none"></div>
+  <% /* 后台任务提交（JSON）：HTMX 以 swap:none 提交，响应体由组件解析 */ %>
+  <div id="console-job-sink" x-ref="jobSink" class="d-none"></div>
+
+  <!-- 长任务终止确认框 -->
+  <div class="modal" x-cloak :class="{ show: cancelOpen }" :style="cancelOpen ? 'display:block' : 'display:none'"
+       @click.self="cancelOpen = false" @keydown.escape.window="cancelOpen = false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="ti ti-player-stop-filled me-1 text-danger"></i><%= t('console.jobCancelTitle') %></h5>
+          <button type="button" class="btn-close" @click="cancelOpen = false"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2"><%= t('console.jobCancelMsg') %></p>
+          <pre class="border rounded p-2 font-monospace small mb-2" id="job-cancel-cmd" x-text="cancelCmd"
+               style="white-space:pre-wrap;word-break:break-all;"></pre>
+          <pre class="border rounded p-2 font-monospace small text-danger mb-0">taskkill /PID &lt;pid&gt; /T /F</pre>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" @click="cancelOpen = false"><%= t('console.jobClose') %></button>
+          <button type="button" class="btn btn-danger" @click="confirmCancel()"><%= t('console.jobCancel') %></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 长任务输出查看器（SSE 回放 + 实时追加） -->
+  <div class="modal" x-cloak :class="{ show: outOpen }" :style="outOpen ? 'display:block' : 'display:none'"
+       @click.self="outOpen = false" @keydown.escape.window="outOpen = false">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2">
+          <h5 class="modal-title text-truncate me-2" style="max-width:60vw;">
+            <i class="ti ti-terminal-2 me-1"></i><span id="job-output-title" x-text="outTitle"></span>
+          </h5>
+          <div class="form-check mb-0 ms-auto">
+            <input class="form-check-input" type="checkbox" id="job-output-autoscroll" x-model="outAuto">
+            <label class="form-check-label small" for="job-output-autoscroll"><%= t('console.jobAutoScroll') %></label>
+          </div>
+          <button type="button" class="btn-close ms-2" @click="outOpen = false"></button>
+        </div>
+        <div class="modal-body p-0">
+          <div id="job-output-body" x-ref="outBody" class="wra-terminal"
+               style="height:auto;max-height:65vh;min-height:320px;white-space:pre-wrap;word-break:break-all;border-radius:0;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 统一遮罩 -->
+  <div class="modal-backdrop fade show" x-show="cancelOpen || outOpen" x-cloak
+       @click="cancelOpen = false; outOpen = false"></div>
 </div>
 
 <script>
-  /* 控制台专属交互：历史上下键（localStorage）/ 清屏 / 焦点管理 */
-  (function () {
-    'use strict';
-    var KEY = 'wra_ps_history';
-    var MAX = 100;
-    var output = document.getElementById('console-output');
-    var box = document.getElementById('terminal-box');
-    var input = document.getElementById('console-input');
-    var form = document.getElementById('console-form');
-    var histPool = [];      // 当前历史过滤池（↑↓ 前缀搜索用）
-    var hidx = -1;          // 池内指针（-1 = 不在历史中）
-    var histPrefix = '';    // 触发当前过滤池的前缀
-    var draft = '';         // 未提交草稿
+  // 页面组件：状态全部声明式（x-data），服务端交互统一走 HTMX（hx-post / hx-get / htmx.ajax）
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('console-i18n').textContent);
+    var HIST_KEY = 'wra_ps_history';
+    var HIST_MAX = 100;
+    var AC_MAX = 8;
+    var TERM_MIN = 240;
+    var TERM_MAX = 1200;
+    var TERM_KEY = 'wra_term_h';
 
-    function loadHistory() {
-      try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
-    }
-    function saveHistory(cmds) {
-      try { localStorage.setItem(KEY, JSON.stringify(cmds)); } catch (e) { /* 忽略 */ }
-    }
-    function scrollToBottom() { if (box) box.scrollTop = box.scrollHeight; }
-    function resetHistNav() { hidx = -1; histPool = []; histPrefix = ''; }
+    Alpine.data('consolePage', function () {
+      return {
+        T: i18n,
 
-    // 终端输入行（readonly 时元素不存在，整块跳过防 JS 报错）
-    if (input && form) {
-      var TXT_HISTORY_EMPTY = '<%= t("console.historyEmpty") %>';
+        // ---- 终端输入 ----
+        cmd: '',
+        script: '',
+        busy: false,
 
-      // textarea 自适应高度（多行输入，封顶 240px 后内部滚动）
-      var fitInput = function () {
-        input.style.height = 'auto';
-        input.style.height = Math.min(input.scrollHeight, 240) + 'px';
-      };
+        // ---- 后台任务选项 ----
+        jobEnabled: false,
+        jobScriptMode: false,
+        timeoutMs: '1800000',
+        jobSubmitting: false,
 
-      // ---- 命令自动补全：↑↓ 选择 / Tab 或点击接受 / Esc 关闭 / Enter 照常执行 ----
-      var AC_MAX = 8;
-      var acNames = [];
-      var acNamesLoaded = false;
-      var acEl = document.getElementById('console-ac');
-      var acItems = [];
-      var acActive = -1;
-      var loadCompletions = function () {
-        if (acNamesLoaded) return;
-        acNamesLoaded = true;
-        fetch('/console/completions').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-          if (d && Array.isArray(d.names) && d.names.length) {
-            acNames = d.names;
-            // 命令表迟到场景：若焦点仍在输入框且已有输入，立即补弹一次
-            if (document.activeElement === input && input.value) updateAC();
-          } else { acNamesLoaded = false; } // 空/异常结果允许下次重试
-        }).catch(function () { acNamesLoaded = false; });
-      };
-      loadCompletions(); // 初始化即预热，不等首次输入（避开 Get-Command 首采窗口）
-      var currentToken = function () {
-        var before = input.value.slice(0, input.selectionStart);
-        var lineStart = before.lastIndexOf('\n') + 1;
-        var m = before.slice(lineStart).match(/[^\s|;{()]*$/);
-        return m ? m[0] : '';
-      };
-      var closeAC = function () { acEl.classList.add('d-none'); acItems = []; acActive = -1; };
-      var paintAC = function () {
-        var kids = acEl.children;
-        for (var i = 0; i < kids.length; i++) kids[i].className = 'wra-ac-item' + (i === acActive ? ' active' : '');
-        if (kids[acActive]) kids[acActive].scrollIntoView({ block: 'nearest' });
-      };
-      var acceptAC = function (name) {
-        var pos = input.selectionStart;
-        var before = input.value.slice(0, pos);
-        var after = input.value.slice(input.selectionEnd);
-        var lineStart = before.lastIndexOf('\n') + 1;
-        var m = before.slice(lineStart).match(/[^\s|;{()]*$/);
-        var tokLen = m ? m[0].length : 0;
-        var newBefore = before.slice(0, before.length - tokLen) + name + ' ';
-        input.value = newBefore + after;
-        input.setSelectionRange(newBefore.length, newBefore.length);
-        closeAC();
-        resetHistNav();
-        fitInput();
-        input.focus();
-      };
-      var updateAC = function () {
-        var tok = currentToken();
-        if (!tok || tok.length < 2 || !/^[\w.-]+$/.test(tok) || !acNames.length) { closeAC(); return; }
-        var lower = tok.toLowerCase();
-        var starts = [];
-        var contains = [];
-        for (var i = 0; i < acNames.length && (starts.length < AC_MAX || contains.length < AC_MAX); i++) {
-          var nl = acNames[i].toLowerCase();
-          if (nl === lower) continue;
-          if (nl.indexOf(lower) === 0) { if (starts.length < AC_MAX) starts.push(acNames[i]); }
-          else if (nl.indexOf(lower) > 0 && acNames[i].indexOf('-') > 0) { if (contains.length < AC_MAX) contains.push(acNames[i]); }
-        }
-        var matches = starts.concat(contains).slice(0, AC_MAX);
-        if (!matches.length) { closeAC(); return; }
-        acItems = matches;
-        acActive = 0;
-        acEl.innerHTML = '';
-        matches.forEach(function (name, i2) {
-          var div = document.createElement('div');
-          div.className = 'wra-ac-item' + (i2 === 0 ? ' active' : '');
-          div.textContent = name;
-          div.addEventListener('mousedown', function (e) { e.preventDefault(); acceptAC(name); });
-          acEl.appendChild(div);
-        });
-        acEl.classList.remove('d-none');
-      };
+        // ---- 命令历史（localStorage）----
+        histOpen: false,
+        histList: [],
+        histPool: [],   // 当前历史过滤池（↑↓ 前缀搜索用）
+        hidx: -1,       // 池内指针（-1 = 不在历史中）
+        histPrefix: '', // 触发当前过滤池的前缀
+        draft: '',      // 未提交草稿
 
-      // ---- 历史面板：最近命令点击回填 ----
-      var histBtn = document.getElementById('console-history-btn');
-      var histPanel = document.getElementById('console-history-panel');
-      var renderHistoryPanel = function () {
-        var cmds = loadHistory().slice().reverse(); // 最新在上
-        histPanel.innerHTML = '';
-        if (!cmds.length) {
-          var empty = document.createElement('div');
-          empty.className = 'wra-history-empty';
-          empty.textContent = TXT_HISTORY_EMPTY;
-          histPanel.appendChild(empty);
-          return;
-        }
-        cmds.forEach(function (c) {
-          var item = document.createElement('button');
-          item.type = 'button';
-          item.className = 'wra-history-item font-monospace';
-          item.textContent = c;
-          item.addEventListener('mousedown', function (e) { e.preventDefault(); });
-          item.addEventListener('click', function () {
-            input.value = c;
-            resetHistNav();
-            fitInput();
-            histPanel.classList.add('d-none');
-            input.focus();
+        // ---- 命令自动补全 ----
+        acNames: [],
+        acLoaded: false,
+        acItems: [],
+        acActive: -1,
+
+        // ---- 长任务弹窗 ----
+        cancelOpen: false,
+        cancelId: '',
+        cancelCmd: '',
+        outOpen: false,
+        outTitle: '',
+        outAuto: true,
+        outEs: null,
+        outLines: 0,
+        outTrimmed: false,
+
+        // ---- 终端高度拖拽 ----
+        dragging: false,
+        startY: 0,
+        startH: 0,
+
+        init: function () {
+          var self = this;
+          // 恢复上次拖拽高度（非法值忽略，回落到 clamp 自适应）
+          var savedH = parseInt(localStorage.getItem(TERM_KEY) || '', 10);
+          if (savedH >= TERM_MIN && savedH <= TERM_MAX) this.applyH(savedH);
+
+          // HTMX 响应统一处理：补全命令表 / 任务提交（均为 JSON，swap:none 取响应体）
+          this.$el.addEventListener('htmx:afterRequest', function (e) {
+            var detail = e.detail || {};
+            var path = (detail.pathInfo && detail.pathInfo.requestPath) || '';
+            var elt = detail.requestConfig && detail.requestConfig.elt;
+            if (path.indexOf('/console/completions') === 0) { self.onCompletions(e); return; }
+            if (path === '/console/jobs' && elt === self.$refs.jobSink) { self.onJobSubmitted(e); return; }
+            if (path.indexOf('/console/execute') === 0) { self.onExecuted(e); return; }
           });
-          histPanel.appendChild(item);
-        });
-      };
-      if (histBtn && histPanel) {
-        histBtn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          var willShow = histPanel.classList.contains('d-none');
-          if (willShow) renderHistoryPanel();
-          histPanel.classList.toggle('d-none', !willShow);
-        });
-        document.addEventListener('click', function (e) {
-          if (!histPanel.classList.contains('d-none') && !histPanel.contains(e.target) && !histBtn.contains(e.target)) {
-            histPanel.classList.add('d-none');
+
+          if (this.$refs.output) {
+            this.$refs.output.addEventListener('htmx:afterSwap', function () { self.scrollToBottom(); });
           }
-        });
-      }
-
-      input.addEventListener('focus', loadCompletions);
-      input.addEventListener('input', function () {
-        resetHistNav();
-        fitInput();
-        loadCompletions();
-        updateAC();
-      });
-
-      input.addEventListener('keydown', function (e) {
-        if (e.isComposing || e.keyCode === 229) return; // 输入法组合中（中文），不抢按键
-        var acOpen = acItems.length > 0;
-        if (acOpen) {
-          if (e.key === 'ArrowDown') { e.preventDefault(); acActive = (acActive + 1) % acItems.length; paintAC(); return; }
-          if (e.key === 'ArrowUp') { e.preventDefault(); acActive = (acActive - 1 + acItems.length) % acItems.length; paintAC(); return; }
-          if (e.key === 'Tab') { e.preventDefault(); acceptAC(acItems[acActive]); return; }
-          if (e.key === 'Escape') { closeAC(); return; }
-          // Enter/其他键不拦截：Enter 照常执行，输入继续更新补全
-        }
-        var cmds = loadHistory();
-        var before = input.value.slice(0, input.selectionStart);
-        var after = input.value.slice(input.selectionEnd);
-        if (e.key === 'ArrowUp') {
-          if (before.indexOf('\n') !== -1) return; // 光标不在第一行：交给多行移动
-          e.preventDefault();
-          // 前缀搜索：以当前输入为前缀过滤历史（无输入则全量），空格断词
-          var prefix = input.value.trim().toLowerCase();
-          var pool = prefix ? cmds.filter(function (c) { return c.toLowerCase().indexOf(prefix) === 0; }) : cmds;
-          if (!pool.length) return;
-          if (hidx === -1 || histPrefix !== prefix) { draft = input.value; histPool = pool; histPrefix = prefix; hidx = pool.length; }
-          if (hidx > 0) { hidx -= 1; input.value = histPool[hidx]; fitInput(); }
-        } else if (e.key === 'ArrowDown') {
-          if (after.indexOf('\n') !== -1) return; // 光标不在最后一行
-          e.preventDefault();
-          if (hidx !== -1) {
-            hidx += 1;
-            if (hidx >= histPool.length) { input.value = draft; resetHistNav(); }
-            else { input.value = histPool[hidx]; }
-            fitInput();
+          if (this.$refs.form) {
+            this.$refs.form.addEventListener('htmx:beforeRequest', function () { self.busy = true; });
+            this.$refs.form.addEventListener('htmx:afterRequest', function () { self.busy = false; });
           }
-        } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
-          // Enter 执行 / Shift+Enter 换行；textarea 无隐式提交，显式触发 htmx
-          e.preventDefault();
-          var cmd = input.value.trim();
-          if (cmd) {
-            // 去重后追加，保留最近 MAX 条
-            cmds = cmds.filter(function (c) { return c !== cmd; });
-            cmds.push(cmd);
-            saveHistory(cmds.slice(-MAX));
+          // 输出查看器关闭时断开 SSE
+          this.$watch('outOpen', function (open) { if (!open) self.closeStream(); });
+
+          // 用户级事件流：任务创建/更新 → 防抖刷新面板（沿用既有 EventSource 机制）
+          if (window.EventSource) {
+            var streamEs = new EventSource('/console/stream');
+            var refreshTimer = null;
+            var scheduleRefresh = function () {
+              if (refreshTimer) return;
+              refreshTimer = setTimeout(function () { refreshTimer = null; self.refreshJobs(); }, 300);
+            };
+            streamEs.addEventListener('job-created', function (ev) {
+              var d = {};
+              try { d = JSON.parse(ev.data); } catch (err) { /* 忽略 */ }
+              WRA.showToast(self.T.jobCreated.replace('{id}', d.id || ''));
+              scheduleRefresh();
+            });
+            streamEs.addEventListener('job-updated', scheduleRefresh);
           }
-          resetHistNav();
-          closeAC();
-          if (cmd && form.requestSubmit) form.requestSubmit();
-        }
-      });
+        },
 
-      // 提交成功后清空输入框、复位高度并回焦
-      form.addEventListener('htmx:afterRequest', function (e) {
-        if (e.detail.successful) { input.value = ''; fitInput(); }
-        input.focus();
-        scrollToBottom();
-      });
-    }
-    output.addEventListener('htmx:afterSwap', scrollToBottom);
+        // ---- 历史（localStorage）----
+        loadHistory: function () {
+          try { return JSON.parse(localStorage.getItem(HIST_KEY)) || []; } catch (e) { return []; }
+        },
+        saveHistory: function (cmds) {
+          try { localStorage.setItem(HIST_KEY, JSON.stringify(cmds)); } catch (e) { /* 忽略 */ }
+        },
+        resetHistNav: function () {
+          this.hidx = -1;
+          this.histPool = [];
+          this.histPrefix = '';
+        },
+        toggleHist: function () {
+          this.histOpen = !this.histOpen;
+          if (this.histOpen) this.histList = this.loadHistory().slice().reverse(); // 最新在上
+        },
+        pickHistory: function (c) {
+          this.setCmd(c);
+          this.resetHistNav();
+          this.histOpen = false;
+          this.focusInput();
+        },
 
-    // ---- 终端高度拖拽条：拖动调高调低（终端与任务面板联动等高），双击恢复自适应 ----
-    var resizer = document.getElementById('console-resizer');
-    if (resizer) {
-      var TERM_MIN = 240, TERM_MAX = 1200, TERM_KEY = 'wra_term_h';
-      var applyH = function (h) {
-        document.documentElement.style.setProperty('--wra-term-h', Math.round(h) + 'px');
-      };
-      // 恢复上次拖拽高度（非法值忽略，回落到 clamp 自适应）
-      var savedH = parseInt(localStorage.getItem(TERM_KEY) || '', 10);
-      if (savedH >= TERM_MIN && savedH <= TERM_MAX) applyH(savedH);
+        // ---- 输入框 ----
+        focusInput: function () {
+          if (this.$refs.input) this.$refs.input.focus();
+        },
+        // textarea 自适应高度（多行输入，封顶 240px 后内部滚动）
+        fit: function () {
+          var input = this.$refs.input;
+          if (!input) return;
+          input.style.height = 'auto';
+          input.style.height = Math.min(input.scrollHeight, 240) + 'px';
+        },
+        setCmd: function (v, caret) {
+          this.cmd = v;
+          var self = this;
+          this.$nextTick(function () {
+            self.fit();
+            if (caret != null && self.$refs.input) {
+              try { self.$refs.input.setSelectionRange(caret, caret); } catch (e) { /* 忽略 */ }
+            }
+          });
+        },
+        scrollToBottom: function () {
+          var box = this.$refs.box;
+          if (box) box.scrollTop = box.scrollHeight;
+        },
+        clearOutput: function () {
+          var out = this.$refs.output;
+          if (!out) return;
+          out.textContent = '';
+          var block = document.createElement('div');
+          block.className = 'wra-term-block text-secondary';
+          block.textContent = this.T.cleared;
+          out.appendChild(block);
+          this.histOpen = false;
+          this.focusInput();
+        },
 
-      var dragging = false, startY = 0, startH = 0;
-      resizer.addEventListener('pointerdown', function (e) {
-        dragging = true; startY = e.clientY;
-        startH = box.getBoundingClientRect().height;
-        document.body.classList.add('wra-resizing');
-        e.preventDefault();
-      });
-      document.addEventListener('pointermove', function (e) {
-        if (!dragging) return;
-        applyH(Math.min(TERM_MAX, Math.max(TERM_MIN, startH + (e.clientY - startY))));
-      });
-      document.addEventListener('pointerup', function () {
-        if (!dragging) return;
-        dragging = false;
-        document.body.classList.remove('wra-resizing');
-        try { localStorage.setItem(TERM_KEY, String(Math.round(box.getBoundingClientRect().height))); } catch (err) { /* 忽略 */ }
-      });
-      resizer.addEventListener('dblclick', function () {
-        document.documentElement.style.removeProperty('--wra-term-h');
-        try { localStorage.removeItem(TERM_KEY); } catch (err) { /* 忽略 */ }
-        scrollToBottom();
-      });
-    }
+        // ---- 命令自动补全 ----
+        loadCompletions: function () {
+          if (this.acLoaded) return;
+          this.acLoaded = true;
+          var self = this;
+          // 初始化即预热，不等首次输入（避开 Get-Command 首采窗口）；失败允许下次重试
+          htmx.ajax('GET', '/console/completions', {
+            source: '#console-ac-sink', target: '#console-ac-sink', swap: 'none',
+          }).catch(function () { self.acLoaded = false; });
+        },
+        onCompletions: function (e) {
+          var xhr = e.detail.xhr;
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              var d = JSON.parse(xhr.responseText);
+              if (d && Array.isArray(d.names) && d.names.length) {
+                this.acNames = d.names;
+                // 命令表迟到场景：若焦点仍在输入框且已有输入，立即补弹一次
+                if (this.$refs.input && document.activeElement === this.$refs.input && this.$refs.input.value) this.updateAC();
+                return;
+              }
+            } catch (err) { /* 落到重试 */ }
+          }
+          this.acLoaded = false; // 空/异常结果允许下次重试
+        },
+        currentToken: function () {
+          var input = this.$refs.input;
+          if (!input) return '';
+          var before = input.value.slice(0, input.selectionStart);
+          var lineStart = before.lastIndexOf('\n') + 1;
+          var m = before.slice(lineStart).match(/[^\s|;{()]*$/);
+          return m ? m[0] : '';
+        },
+        closeAC: function () {
+          this.acItems = [];
+          this.acActive = -1;
+        },
+        paintAC: function () {
+          var self = this;
+          this.$nextTick(function () {
+            if (!self.$refs.ac) return;
+            var items = self.$refs.ac.querySelectorAll('.wra-ac-item');
+            if (items[self.acActive]) items[self.acActive].scrollIntoView({ block: 'nearest' });
+          });
+        },
+        acceptAC: function (name) {
+          var input = this.$refs.input;
+          if (!input || !name) return;
+          var pos = input.selectionStart;
+          var before = input.value.slice(0, pos);
+          var after = input.value.slice(input.selectionEnd);
+          var lineStart = before.lastIndexOf('\n') + 1;
+          var m = before.slice(lineStart).match(/[^\s|;{()]*$/);
+          var tokLen = m ? m[0].length : 0;
+          var newBefore = before.slice(0, before.length - tokLen) + name + ' ';
+          this.closeAC();
+          this.resetHistNav();
+          this.setCmd(newBefore + after, newBefore.length);
+          this.focusInput();
+        },
+        updateAC: function () {
+          var tok = this.currentToken();
+          if (!tok || tok.length < 2 || !/^[\w.-]+$/.test(tok) || !this.acNames.length) { this.closeAC(); return; }
+          var lower = tok.toLowerCase();
+          var starts = [];
+          var contains = [];
+          for (var i = 0; i < this.acNames.length && (starts.length < AC_MAX || contains.length < AC_MAX); i++) {
+            var nl = this.acNames[i].toLowerCase();
+            if (nl === lower) continue;
+            if (nl.indexOf(lower) === 0) { if (starts.length < AC_MAX) starts.push(this.acNames[i]); }
+            else if (nl.indexOf(lower) > 0 && this.acNames[i].indexOf('-') > 0) { if (contains.length < AC_MAX) contains.push(this.acNames[i]); }
+          }
+          var matches = starts.concat(contains).slice(0, AC_MAX);
+          if (!matches.length) { this.closeAC(); return; }
+          this.acItems = matches;
+          this.acActive = 0;
+        },
 
-    // 清屏
-    document.getElementById('console-clear').addEventListener('click', function () {
-      output.innerHTML = '<div class="wra-term-block text-secondary"><%= t("console.cleared") %></div>';
-      if (input) input.focus();
-    });
+        // ---- 键盘：补全导航 / 历史上下键 / Enter 执行 ----
+        onInput: function () {
+          this.resetHistNav();
+          this.fit();
+          this.loadCompletions();
+          this.updateAC();
+        },
+        onKey: function (e) {
+          if (e.isComposing || e.keyCode === 229) return; // 输入法组合中（中文），不抢按键
+          var input = this.$refs.input;
+          if (!input) return;
+          if (this.acItems.length > 0) {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              this.acActive = (this.acActive + 1) % this.acItems.length;
+              this.paintAC();
+              return;
+            }
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              this.acActive = (this.acActive - 1 + this.acItems.length) % this.acItems.length;
+              this.paintAC();
+              return;
+            }
+            if (e.key === 'Tab') { e.preventDefault(); this.acceptAC(this.acItems[this.acActive]); return; }
+            if (e.key === 'Escape') { this.closeAC(); return; }
+            // Enter/其他键不拦截：Enter 照常执行，输入继续更新补全
+          }
+          var cmds = this.loadHistory();
+          var before = input.value.slice(0, input.selectionStart);
+          var after = input.value.slice(input.selectionEnd);
+          if (e.key === 'ArrowUp') {
+            if (before.indexOf('\n') !== -1) return; // 光标不在第一行：交给多行移动
+            e.preventDefault();
+            // 前缀搜索：以当前输入为前缀过滤历史（无输入则全量），空格断词
+            var prefix = input.value.trim().toLowerCase();
+            var pool = prefix ? cmds.filter(function (c) { return c.toLowerCase().indexOf(prefix) === 0; }) : cmds;
+            if (!pool.length) return;
+            if (this.hidx === -1 || this.histPrefix !== prefix) {
+              this.draft = input.value;
+              this.histPool = pool;
+              this.histPrefix = prefix;
+              this.hidx = pool.length;
+            }
+            if (this.hidx > 0) { this.hidx -= 1; this.setCmd(this.histPool[this.hidx]); }
+          } else if (e.key === 'ArrowDown') {
+            if (after.indexOf('\n') !== -1) return; // 光标不在最后一行
+            e.preventDefault();
+            if (this.hidx !== -1) {
+              this.hidx += 1;
+              if (this.hidx >= this.histPool.length) { this.setCmd(this.draft); this.resetHistNav(); }
+              else { this.setCmd(this.histPool[this.hidx]); }
+            }
+          } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+            // Enter 执行 / Shift+Enter 换行；textarea 无隐式提交，显式触发提交
+            e.preventDefault();
+            var cmd = input.value.trim();
+            if (cmd) {
+              // 去重后追加，保留最近 HIST_MAX 条
+              cmds = cmds.filter(function (c) { return c !== cmd; });
+              cmds.push(cmd);
+              this.saveHistory(cmds.slice(-HIST_MAX));
+            }
+            this.resetHistNav();
+            this.closeAC();
+            if (cmd) this.submit();
+          }
+        },
 
-    /* ---- 后台长任务 ---- */
-    var CSRF = '<%= csrf %>';
-    var T2 = {
-      jobEmpty: '<%= t("console.jobEmpty") %>',
-      jobCreated: '<%= t("console.jobCreated") %>',
-      jobSubmitFailed: '<%= t("console.jobSubmitFailed") %>',
-      jobEof: '<%= t("console.jobEof") %>',
-      jobTrimmed: '<%= t("console.jobTrimmed") %>'
-    };
+        // ---- 提交：直连走表单 hx-post；勾选「后台长任务」则把输入提交为后台任务 ----
+        submit: function () {
+          if (this.jobEnabled) { this.submitJob(); return; }
+          var form = this.$refs.form;
+          if (!form) return;
+          if (form.requestSubmit) form.requestSubmit();
+          else htmx.trigger(form, 'submit');
+        },
+        submitJob: function () {
+          if (this.jobSubmitting) return;
+          var values;
+          if (this.jobScriptMode) {
+            var sc = String(this.script || '').trim();
+            if (!sc) { WRA.showToast(this.T.jobEmpty, 'warning'); return; }
+            values = { kind: 'script', script: sc, timeoutMs: Number(this.timeoutMs) };
+          } else {
+            var cmd = String(this.cmd || '').trim();
+            if (!cmd) { WRA.showToast(this.T.jobEmpty, 'warning'); return; }
+            values = { kind: 'command', command: cmd, timeoutMs: Number(this.timeoutMs) };
+          }
+          this.jobSubmitting = true;
+          this.busy = true;
+          var self = this;
+          // 任务提交返回 JSON（202）：HTMX swap:none 提交，响应由 afterRequest 处理
+          htmx.ajax('POST', '/console/jobs', {
+            source: '#console-job-sink', target: '#console-job-sink', swap: 'none', values: values,
+          }).catch(function () { /* 失败提示由全局 responseError 兜底 */ })
+            .finally(function () { self.jobSubmitting = false; self.busy = false; });
+        },
+        onJobSubmitted: function (e) {
+          if (!e.detail.successful) return;
+          this.cmd = '';
+          this.script = '';
+          var self = this;
+          this.$nextTick(function () { self.fit(); });
+          this.refreshJobs();
+          this.focusInput();
+          this.scrollToBottom();
+        },
+        onExecuted: function (e) {
+          var self = this;
+          if (e.detail.successful) {
+            this.cmd = '';
+            this.$nextTick(function () { self.fit(); });
+          }
+          this.focusInput();
+          this.scrollToBottom();
+        },
 
-    function toastMsg(msg, type) {
-      document.body.dispatchEvent(new CustomEvent('toast', { detail: { message: msg, type: type || 'success' } }));
-    }
+        // ---- 后台长任务面板 ----
+        refreshJobs: function () {
+          document.body.dispatchEvent(new CustomEvent('console-jobs-refresh'));
+        },
+        onJobsClick: function (e) {
+          if (!e.target.closest) return;
+          var cbtn = e.target.closest('.job-cancel');
+          if (cbtn) { this.askCancel(cbtn.dataset.id, cbtn.dataset.cmd || cbtn.dataset.id); return; }
+          var vbtn = e.target.closest('.job-view');
+          if (vbtn) this.openJobOutput(vbtn.dataset.id, vbtn.dataset.cmd || vbtn.dataset.id);
+        },
+        askCancel: function (id, cmd) {
+          this.cancelId = id || '';
+          this.cancelCmd = cmd || '';
+          this.cancelOpen = true;
+        },
+        confirmCancel: function () {
+          var id = this.cancelId;
+          this.cancelOpen = false;
+          this.cancelId = '';
+          if (!id) return;
+          // 终止长任务：服务端返回刷新后的任务面板 partial
+          htmx.ajax('POST', '/console/jobs/' + encodeURIComponent(id) + '/cancel', {
+            source: '#jobs-panel', target: '#jobs-panel', swap: 'innerHTML',
+          }).catch(function () { /* 失败提示由全局 responseError 兜底 */ });
+        },
 
-    // 面板刷新（事件驱动 + 手动按钮，300ms 防抖合并）
-    var jobsPanel = document.getElementById('jobs-panel');
-    var refreshJobsPanel = function () {
-      if (window.htmx && jobsPanel) htmx.ajax('GET', '/console/jobs', { target: '#jobs-panel', swap: 'innerHTML' });
-    };
-    document.getElementById('jobs-refresh').addEventListener('click', refreshJobsPanel);
-
-    // 自管理 modal（preview-modal 模式：提升到 body、手动 backdrop/ESC/暗区）
-    function openModal(el) {
-      el.style.display = 'block';
-      el.classList.add('show');
-      el._bd = document.createElement('div');
-      el._bd.className = 'modal-backdrop fade show';
-      document.body.appendChild(el._bd);
-    }
-    function closeModal(el) {
-      el.style.display = 'none';
-      el.classList.remove('show');
-      if (el._bd) { el._bd.remove(); el._bd = null; }
-    }
-    ['job-cancel-modal', 'job-output-modal'].forEach(function (id) {
-      var m = document.getElementById(id);
-      document.body.appendChild(m);
-      m.addEventListener('click', function (e) {
-        if (e.target !== m) return;
-        closeModal(m);
-        if (id === 'job-output-modal' && outEs) { outEs.close(); outEs = null; }
-      });
-    });
-    document.addEventListener('click', function (e) {
-      var d = e.target.closest ? e.target.closest('[data-job-dismiss]') : null;
-      if (!d) return;
-      var m = d.closest('.modal');
-      if (!m) return;
-      closeModal(m);
-      if (m.id === 'job-output-modal' && outEs) { outEs.close(); outEs = null; }
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape') return;
-      ['job-cancel-modal', 'job-output-modal'].forEach(function (id) {
-        var m = document.getElementById(id);
-        if (m && m.classList.contains('show')) closeModal(m);
-      });
-      if (outEs) { outEs.close(); outEs = null; }
-    });
-
-    // 输出查看器：SSE 回放 + 实时追加 + 5000 行裁剪 + 自动滚动
-    var outEs = null, outLines = 0, outTrimmed = false;
-    var outBody = document.getElementById('job-output-body');
-    var outAuto = document.getElementById('job-output-autoscroll');
-    function appendOutText(chunk) {
-      if (!chunk) return;
-      var node = document.createTextNode(chunk);
-      node.__nl = (chunk.match(/\n/g) || []).length;
-      outLines += node.__nl;
-      outBody.appendChild(node);
-      if (outLines > 5200) {
-        var n = outBody.firstChild;
-        while (n && outLines > 5000) {
-          var next = n.nextSibling;
-          if (n.nodeType === 3) {
-            outLines -= (n.__nl || 0);
-            outBody.removeChild(n);
-            if (!outTrimmed) {
-              outTrimmed = true;
-              var mark = document.createElement('div');
-              mark.className = 'wra-term-block text-secondary';
-              mark.textContent = T2.jobTrimmed;
-              outBody.insertBefore(mark, outBody.firstChild);
+        // ---- 输出查看器：SSE 回放 + 实时追加 + 5000 行裁剪 + 自动滚动 ----
+        openJobOutput: function (id, title) {
+          this.closeStream();
+          this.outTitle = title || '';
+          var body = this.$refs.outBody;
+          if (body) body.textContent = '';
+          this.outLines = 0;
+          this.outTrimmed = false;
+          this.outOpen = true;
+          var self = this;
+          var es = new EventSource('/console/jobs/' + encodeURIComponent(id) + '/output');
+          this.outEs = es;
+          es.onmessage = function (ev) {
+            try { self.appendOutText(JSON.parse(ev.data)); } catch (err) { /* 忽略坏帧 */ }
+          };
+          es.addEventListener('eof', function (ev) {
+            self.closeStream();
+            var d = {};
+            try { d = JSON.parse(ev.data); } catch (err) { /* 忽略 */ }
+            self.appendOutText('\n' + self.T.jobEof.replace('{state}', d.state || '')
+              .replace('{code}', (d.exitCode === undefined || d.exitCode === null) ? '-' : d.exitCode) + '\n');
+          });
+          es.onerror = function () { self.closeStream(); };
+        },
+        closeStream: function () {
+          if (this.outEs) { this.outEs.close(); this.outEs = null; }
+        },
+        appendOutText: function (chunk) {
+          if (!chunk) return;
+          var body = this.$refs.outBody;
+          if (!body) return;
+          var node = document.createTextNode(chunk);
+          node.__nl = (chunk.match(/\n/g) || []).length;
+          this.outLines += node.__nl;
+          body.appendChild(node);
+          if (this.outLines > 5200) {
+            var n = body.firstChild;
+            while (n && this.outLines > 5000) {
+              var next = n.nextSibling;
+              if (n.nodeType === 3) {
+                this.outLines -= (n.__nl || 0);
+                body.removeChild(n);
+                if (!this.outTrimmed) {
+                  this.outTrimmed = true;
+                  var mark = document.createElement('div');
+                  mark.className = 'wra-term-block text-secondary';
+                  mark.textContent = this.T.jobTrimmed;
+                  body.insertBefore(mark, body.firstChild);
+                }
+              }
+              n = next;
             }
           }
-          n = next;
-        }
-      }
-      if (outAuto.checked) outBody.scrollTop = outBody.scrollHeight;
-    }
-    function openJobOutput(id, title) {
-      if (outEs) { outEs.close(); outEs = null; }
-      document.getElementById('job-output-title').textContent = title;
-      outBody.innerHTML = '';
-      outLines = 0; outTrimmed = false;
-      openModal(document.getElementById('job-output-modal'));
-      outEs = new EventSource('/console/jobs/' + encodeURIComponent(id) + '/output');
-      outEs.onmessage = function (ev) {
-        try { appendOutText(JSON.parse(ev.data)); } catch (err) { /* 忽略坏帧 */ }
-      };
-      outEs.addEventListener('eof', function (ev) {
-        if (outEs) { outEs.close(); outEs = null; }
-        var d = {};
-        try { d = JSON.parse(ev.data); } catch (err) { /* 忽略 */ }
-        appendOutText('\n' + T2.jobEof.replace('{state}', d.state || '')
-          .replace('{code}', (d.exitCode === undefined || d.exitCode === null) ? '-' : d.exitCode) + '\n');
-      });
-      outEs.onerror = function () {
-        if (outEs) { outEs.close(); outEs = null; }
-      };
-    }
+          if (this.outAuto) body.scrollTop = body.scrollHeight;
+        },
 
-    // 面板按钮委托：终止（确认框）/ 查看输出
-    var pendingCancelId = null;
-    document.addEventListener('click', function (e) {
-      var cbtn = e.target.closest ? e.target.closest('.job-cancel') : null;
-      if (cbtn) {
-        pendingCancelId = cbtn.dataset.id;
-        document.getElementById('job-cancel-cmd').textContent = cbtn.dataset.cmd || cbtn.dataset.id;
-        openModal(document.getElementById('job-cancel-modal'));
-        return;
-      }
-      var vbtn = e.target.closest ? e.target.closest('.job-view') : null;
-      if (vbtn) openJobOutput(vbtn.dataset.id, vbtn.dataset.cmd || vbtn.dataset.id);
+        // ---- 终端高度拖拽条：拖动调高调低（终端与任务面板联动等高），双击恢复自适应 ----
+        applyH: function (h) {
+          document.documentElement.style.setProperty('--wra-term-h', Math.round(h) + 'px');
+        },
+        startResize: function (e) {
+          if (!this.$refs.box) return;
+          this.dragging = true;
+          this.startY = e.clientY;
+          this.startH = this.$refs.box.getBoundingClientRect().height;
+          document.body.classList.add('wra-resizing');
+          e.preventDefault();
+        },
+        onResize: function (e) {
+          if (!this.dragging) return;
+          this.applyH(Math.min(TERM_MAX, Math.max(TERM_MIN, this.startH + (e.clientY - this.startY))));
+        },
+        endResize: function () {
+          if (!this.dragging) return;
+          this.dragging = false;
+          document.body.classList.remove('wra-resizing');
+          try {
+            localStorage.setItem(TERM_KEY, String(Math.round(this.$refs.box.getBoundingClientRect().height)));
+          } catch (err) { /* 忽略 */ }
+        },
+        resetHeight: function () {
+          document.documentElement.style.removeProperty('--wra-term-h');
+          try { localStorage.removeItem(TERM_KEY); } catch (err) { /* 忽略 */ }
+          this.scrollToBottom();
+        },
+
+        // 右侧提示随状态三态切换：直连 / 后台任务 / 脚本任务
+        get hintText() {
+          if (!this.jobEnabled) return this.T.hintDirect;
+          return this.jobScriptMode ? this.T.hintScript : this.T.hintJob;
+        },
+      };
     });
-    document.getElementById('job-cancel-ok').addEventListener('click', function () {
-      if (!pendingCancelId) return;
-      var id = pendingCancelId;
-      pendingCancelId = null;
-      closeModal(document.getElementById('job-cancel-modal'));
-      htmx.ajax('POST', '/console/jobs/' + encodeURIComponent(id) + '/cancel', {
-        target: '#jobs-panel', swap: 'innerHTML',
-        headers: { 'X-CSRF-Token': CSRF }
-      });
-    });
-
-    // 用户级事件流：任务创建/更新 → 防抖刷新面板
-    if (window.EventSource) {
-      var streamEs = new EventSource('/console/stream');
-      var refreshTimer = null;
-      var scheduleRefresh = function () {
-        if (refreshTimer) return;
-        refreshTimer = setTimeout(function () { refreshTimer = null; refreshJobsPanel(); }, 300);
-      };
-      streamEs.addEventListener('job-created', function (ev) {
-        var d = {};
-        try { d = JSON.parse(ev.data); } catch (err) { /* 忽略 */ }
-        toastMsg(T2.jobCreated.replace('{id}', d.id || ''));
-        scheduleRefresh();
-      });
-      streamEs.addEventListener('job-updated', scheduleRefresh);
-    }
-
-    // 提交入口：勾选"后台长任务"后拦截表单（capture 阶段先于 htmx 监听），
-    // 命令取自终端输入框；脚本模式用输出框位置的编辑区内容（存临时 .ps1 执行）
-    var jobEnabled = document.getElementById('job-enabled');
-    if (jobEnabled) {
-      var jobTimeout = document.getElementById('job-timeout');
-      var jobTimeoutWrap = document.getElementById('job-timeout-wrap');
-      var jobScriptMode = document.getElementById('job-script-mode');
-      var jobScriptWrap = document.getElementById('job-script-wrap');
-      var scriptEditor = document.getElementById('job-script-editor');
-      // 右侧提示随状态三态切换：直连 / 后台任务 / 脚本任务
-      var hintEl = document.getElementById('job-submit-hint');
-      var HINT = {
-        direct: '<%= t("console.hintDirect") %>',
-        job: '<%= t("console.hintJob") %>',
-        script: '<%= t("console.hintScript") %>'
-      };
-      function updateHint() {
-        if (!hintEl) return;
-        hintEl.textContent = !jobEnabled.checked ? HINT.direct
-          : (jobScriptMode.checked ? HINT.script : HINT.job);
-      }
-      // 脚本模式切换：输出框 ↔ 脚本编辑区互换显示
-      function applyScriptMode() {
-        scriptEditor.classList.toggle('d-none', !jobScriptMode.checked);
-        box.classList.toggle('d-none', jobScriptMode.checked);
-        updateHint();
-      }
-      jobEnabled.addEventListener('change', function () {
-        jobTimeoutWrap.classList.toggle('d-none', !jobEnabled.checked);
-        jobScriptWrap.classList.toggle('d-none', !jobEnabled.checked);
-        if (!jobEnabled.checked) {
-          jobScriptMode.checked = false;
-          applyScriptMode();
-        }
-        updateHint();
-      });
-      jobScriptMode.addEventListener('change', applyScriptMode);
-
-      var jobSubmitting = false;
-      form.parentElement.addEventListener('submit', function (e) {
-        if (e.target !== form || !jobEnabled.checked || jobSubmitting) return;
-        e.preventDefault();
-        e.stopPropagation();
-        var payload;
-        if (jobScriptMode.checked) {
-          var sc = scriptEditor.value.trim();
-          if (!sc) { toastMsg(T2.jobEmpty, 'warning'); return; }
-          payload = { kind: 'script', script: sc, timeoutMs: Number(jobTimeout.value) };
-        } else {
-          var cmd = input.value.trim();
-          if (!cmd) { toastMsg(T2.jobEmpty, 'warning'); return; }
-          payload = { kind: 'command', command: cmd, timeoutMs: Number(jobTimeout.value) };
-        }
-        jobSubmitting = true;
-        fetch('/console/jobs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
-          body: JSON.stringify(payload)
-        }).then(function (r) {
-          return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, data: j }; });
-        }).then(function (res) {
-          jobSubmitting = false;
-          if (!res.ok) {
-            toastMsg(res.data && res.data.error ? res.data.error : T2.jobSubmitFailed, 'error');
-            return;
-          }
-          input.value = '';
-          scriptEditor.value = '';
-          fitInput();
-          refreshJobsPanel();
-          input.focus();
-          scrollToBottom();
-        }).catch(function () {
-          jobSubmitting = false;
-          toastMsg(T2.jobSubmitFailed, 'error');
-        });
-      }, true);
-    }
-  })();
+  });
 </script>
 
 <%- include('../layouts/layout-bottom') %>
