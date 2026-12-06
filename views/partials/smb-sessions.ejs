@@ -4,7 +4,7 @@
       <tr>
         <th style="width:20%;"><%= t('smb.sessClient') %></th>
         <th style="width:24%;"><%= t('smb.sessUser') %></th>
-        <th class="text-end" style="width:1%;"><%= t('smb.sessConns') %></th>
+        <th class="text-end" style="width:1%;"><%= t('smb.sessOpens') %></th>
         <th class="text-end" style="width:10%;"><%= t('smb.sessIdle') %></th>
         <th style="width:18%;"><%= t('smb.sessSince') %></th>
         <% if (role !== 'readonly') { %><th class="text-end" style="width:1%;"></th><% } %>
@@ -12,15 +12,18 @@
     </thead>
     <tbody>
       <% if (listErr) { %>
-      <tr><td colspan="6" class="text-center text-warning py-4"><i class="ti ti-alert-triangle me-1"></i><%= listErr %></td></tr>
+      <tr><td colspan="<%= role !== 'readonly' ? 6 : 5 %>" class="text-center text-warning py-4"><i class="ti ti-alert-triangle me-1"></i><%= listErr %></td></tr>
       <% } else if (!items.length) { %>
-      <tr><td colspan="6" class="text-center text-secondary py-4"><%= t('smb.emptySessions') %></td></tr>
+      <tr><td colspan="<%= role !== 'readonly' ? 6 : 5 %>" class="text-center text-secondary py-4"><%= t('smb.emptySessions') %></td></tr>
       <% } %>
       <% items.forEach(function (s) { %>
       <tr>
-        <td class="font-monospace text-break"><%= s.client || '—' %></td>
+        <td class="font-monospace text-break">
+          <%= s.client || '—' %>
+          <% if (s.dialect) { %><span class="badge bg-secondary-lt ms-1" title="SMB Dialect"><%= s.dialect %></span><% } %>
+        </td>
         <td class="font-monospace text-break"><%= s.user || '—' %></td>
-        <td class="text-end <%= s.conns > 0 ? 'text-orange fw-bold' : 'text-secondary' %>"><%= s.conns %></td>
+        <td class="text-end <%= s.opens > 0 ? 'text-orange fw-bold' : 'text-secondary' %>"><%= s.opens %></td>
         <td class="text-end text-secondary"><%= s.idle || '—' %></td>
         <td class="text-secondary small"><%= s.since || '—' %></td>
         <% if (role !== 'readonly') { %>

@@ -33,6 +33,14 @@ function rows(raw) {
   return Array.isArray(d) ? d : [d];
 }
 
+// 秒数 → 人类可读时长（会话空闲时长展示用）
+function fmtDuration(sec) {
+  const n = Number(sec) || 0;
+  if (n < 60) return `${n}s`;
+  if (n < 3600) return `${Math.floor(n / 60)}m ${n % 60}s`;
+  return `${Math.floor(n / 3600)}h ${Math.floor((n % 3600) / 60)}m`;
+}
+
 // ---- 浏览 ----
 
 // 共享目录 + 访问权限（share access = 'DOMAIN\user:Right,...' 逗号串；ntfs = NTFS ACL 条目数组）
@@ -84,25 +92,54 @@ async function listNtfs(sharePath, t) {
 }
 
 // 客户端会话
+// Get-SmbSession（MSFT_SmbSession）真实属性：SessionId / ClientComputerName / ClientUserName /
+// NumOpens（会话内打开文件数）/ SecondsIdle（空闲秒）/ SecondsExists（已存在秒）/ Dialect
+// 注意：不存在 NumConnections / IdleTime / CreateTime 属性（旧实现取这三个导致整条命令抛错）
 async function listSessions(t) {
   const cmd = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; '
+    + '$now = Get-Date; '
     + 'Get-SmbSession | Sort-Object ClientUserName | ForEach-Object { '
-    + '[pscustomobject]@{ id=[string]$_.SessionId; client=[string]$_.ClientComputerName; user=[string]$_.ClientUserName; conns=[int]$_.NumConnections; idle=[string]$_.IdleTime; since=$_.CreateTime.ToString("s") } '
+    + '[pscustomobject]@{ id=[string]$_.SessionId; client=[string]$_.ClientComputerName; user=[string]$_.ClientUserName; '
+    + 'opens=[int]$_.NumOpens; idleSec=[int]$_.SecondsIdle; dialect=[string]$_.Dialect; '
+    + 'since=$(if ($null -ne $_.SecondsExists) { $now.AddSeconds(-[int]$_.SecondsExists).ToString("yyyy-MM-dd HH:mm:ss") } else { "" }) } '
     + '} | ConvertTo-Json -Compress -Depth 2';
   const r = await ps.execute(cmd, { timeoutMs: 30000, sessionKey: 'smb-mgmt' });
   if (!r.ok) throw new Error(String(r.output || '').slice(0, 300));
-  return rows(r.output);
+  return rows(r.output).map((x) => ({
+    id: String(x.id || ''),
+    client: String(x.client || ''),
+    user: String(x.user || ''),
+    opens: Number(x.opens) || 0,
+    idle: fmtDuration(x.idleSec),
+    since: String(x.since || ''),
+    dialect: String(x.dialect || ''),
+  }));
 }
 
 // 服务端被打开的文件
+// Get-SmbOpenFile（MSFT_SmbOpenFile）真实属性：FileId / SessionId / Path / ShareRelativePath /
+// ClientUserName / ClientComputerName / Locks（锁数）/ Encrypted / Signed
+// 注意：不存在 NumOpens / NumLocks 属性（旧实现取这两个导致打开数/锁定数恒为 0）
 async function listOpenFiles(t) {
   const cmd = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; '
     + 'Get-SmbOpenFile | Sort-Object Path | ForEach-Object { '
-    + '[pscustomobject]@{ id=[string]$_.FileId; path=[string]$_.Path; user=[string]$_.ClientUserName; client=[string]$_.ClientComputerName; opens=[int]$_.NumOpens; locks=[int]$_.NumLocks } '
+    + '[pscustomobject]@{ id=[string]$_.FileId; sessionId=[string]$_.SessionId; path=[string]$_.Path; rel=[string]$_.ShareRelativePath; '
+    + 'user=[string]$_.ClientUserName; client=[string]$_.ClientComputerName; locks=[int]$_.Locks; '
+    + 'encrypted=[bool]$_.Encrypted; signed=[bool]$_.Signed } '
     + '} | ConvertTo-Json -Compress -Depth 2';
   const r = await ps.execute(cmd, { timeoutMs: 30000, sessionKey: 'smb-mgmt' });
   if (!r.ok) throw new Error(String(r.output || '').slice(0, 300));
-  return rows(r.output);
+  return rows(r.output).map((x) => ({
+    id: String(x.id || ''),
+    sessionId: String(x.sessionId || ''),
+    path: String(x.path || ''),
+    rel: String(x.rel || ''),
+    user: String(x.user || ''),
+    client: String(x.client || ''),
+    locks: Number(x.locks) || 0,
+    encrypted: !!x.encrypted,
+    signed: !!x.signed,
+  }));
 }
 
 // ---- 管理（全部 fresh + env 注入）----

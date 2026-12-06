@@ -5,24 +5,31 @@
         <th><%= t('smb.filePath') %></th>
         <th style="width:18%;"><%= t('smb.fileUser') %></th>
         <th style="width:14%;"><%= t('smb.fileClient') %></th>
-        <th class="text-end" style="width:1%;"><%= t('smb.fileOpens') %></th>
         <th class="text-end" style="width:1%;"><%= t('smb.fileLocks') %></th>
+        <th class="text-end" style="width:1%;"><%= t('smb.fileSec') %></th>
         <% if (role !== 'readonly') { %><th class="text-end" style="width:1%;"></th><% } %>
       </tr>
     </thead>
     <tbody>
       <% if (listErr) { %>
-      <tr><td colspan="6" class="text-center text-warning py-4"><i class="ti ti-alert-triangle me-1"></i><%= listErr %></td></tr>
+      <tr><td colspan="<%= role !== 'readonly' ? 6 : 5 %>" class="text-center text-warning py-4"><i class="ti ti-alert-triangle me-1"></i><%= listErr %></td></tr>
       <% } else if (!items.length) { %>
-      <tr><td colspan="6" class="text-center text-secondary py-4"><%= t('smb.emptyOpenFiles') %></td></tr>
+      <tr><td colspan="<%= role !== 'readonly' ? 6 : 5 %>" class="text-center text-secondary py-4"><%= t('smb.emptyOpenFiles') %></td></tr>
       <% } %>
       <% items.forEach(function (f) { %>
       <tr>
-        <td class="font-monospace text-break small"><%= f.path || '—' %></td>
+        <td class="font-monospace text-break small">
+          <%= f.path || '—' %>
+          <% if (f.rel) { %><div class="text-secondary"><%= f.rel %></div><% } %>
+        </td>
         <td class="font-monospace text-break small"><%= f.user || '—' %></td>
         <td class="font-monospace text-break small"><%= f.client || '—' %></td>
-        <td class="text-end text-secondary"><%= f.opens %></td>
         <td class="text-end <%= f.locks > 0 ? 'text-danger fw-bold' : 'text-secondary' %>"><%= f.locks %></td>
+        <td class="text-end">
+          <% if (f.encrypted) { %><span class="badge bg-green-lt"><%= t('smb.fileEncrypted') %></span><% } %>
+          <% if (f.signed) { %><span class="badge bg-blue-lt"><%= t('smb.fileSigned') %></span><% } %>
+          <% if (!f.encrypted && !f.signed) { %><span class="text-secondary">—</span><% } %>
+        </td>
         <% if (role !== 'readonly') { %>
         <td class="text-end">
           <button type="button" class="btn btn-sm btn-outline-danger smb-closefile"
