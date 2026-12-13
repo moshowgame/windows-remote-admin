@@ -10,7 +10,9 @@
 <% for (const it of items) { %>
   <tr>
     <td class="w-1">
-      <input class="form-check-input file-check m-0" type="checkbox" data-path="<%= it.path %>" aria-label="<%= t('files.select') %> <%= it.name %>">
+      <%# 勾选集合存于页面 Alpine 组件（x-model 数组，value 为完整路径），跨目录浏览保留 %>
+      <input class="form-check-input file-check m-0" type="checkbox" value="<%= it.path %>" x-model="sel"
+             aria-label="<%= t('files.select') %> <%= it.name %>">
     </td>
     <td class="w-1 text-center">
       <i class="ti <%= it.icon %> fs-3"></i>
@@ -61,10 +63,10 @@
                   data-file-action="compress" data-path="<%= it.path %>"><i class="ti ti-file-zip"></i></button>
           <% if (it.kind !== 'dir') { %>
           <button class="btn" type="button" title="<%= t('files.rename') %>"
-                  data-bs-toggle="modal" data-bs-target="#modal-rename"
+                  @click="openRename($el.dataset.path, $el.dataset.name)"
                   data-path="<%= it.path %>" data-name="<%= it.name %>"><i class="ti ti-edit"></i></button>
           <button class="btn btn-outline-danger" type="button" title="<%= t('common.delete') %>"
-                  data-bs-toggle="modal" data-bs-target="#modal-delete"
+                  @click="openDelete($el.dataset.path, $el.dataset.name, $el.dataset.isdir === '1')"
                   data-path="<%= it.path %>" data-name="<%= it.name %>"
                   data-isdir="<%= it.isDirectory ? '1' : '0' %>"><i class="ti ti-trash"></i></button>
           <% } %>

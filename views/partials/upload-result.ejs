@@ -14,7 +14,7 @@
       <% } %>
     </ul>
   </div>
-  <button type="button" class="btn btn-sm btn-ghost-secondary ms-2" onclick="document.getElementById('upload-result-region').innerHTML=''">
+  <button type="button" class="btn btn-sm btn-ghost-secondary ms-2" @click="uploadResultOn = false" title="<%= t('files.dismiss') %>">
     <i class="ti ti-x"></i>
   </button>
 </div>

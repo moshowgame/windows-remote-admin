@@ -21,9 +21,20 @@
   <link rel="stylesheet" href="/static/css/tabler-icons.min.css">
   <link rel="stylesheet" href="/static/css/app.css?v=20261101">
 </head>
-<body class="d-flex flex-column wra-login-body" hx-headers='{"X-CSRF-Token":"<%= csrf %>"}'>
-<a href="#" class="nav-link wra-login-theme" id="theme-toggle" aria-label="<%= t('nav.theme') %>" title="<%= t('login.themeHint') %>">
-  <i class="ti ti-moon"></i>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    submitting: t('common.loading'),
+    showPassword: t('login.showPassword'),
+    hidePassword: t('login.hidePassword'),
+    method: locals.authMode === 'ldap' ? 'ldap' : 'local',
+  };
+%>
+<body class="d-flex flex-column wra-login-body" x-data="loginPage()" hx-headers='{"X-CSRF-Token":"<%= csrf %>"}'>
+<script type="application/json" id="login-i18n"><%- JSON.stringify(I18N) %></script>
+<a href="#" class="nav-link wra-login-theme" id="theme-toggle" @click.prevent="$store.theme.toggle()"
+   aria-label="<%= t('nav.theme') %>" title="<%= t('login.themeHint') %>">
+  <i class="ti" :class="$store.theme.dark ? 'ti-sun' : 'ti-moon'"></i>
 </a>
 <div class="page page-center">
   <div class="container container-tight py-4">
@@ -40,21 +51,21 @@
             <%- include('../partials/login-alert', { message: locals.error }) %>
           <% } %>
         </div>
-        <form hx-post="/login" hx-target="#login-alert" hx-swap="innerHTML" autocomplete="off" novalidate>
+        <form hx-post="/login" hx-target="#login-alert" hx-swap="innerHTML" autocomplete="off" novalidate
+              @htmx:before-request.camel="submitting = true"
+              @htmx:after-request.camel="submitting = false">
           <input type="hidden" name="_csrf" value="<%= csrf %>">
-          <input type="hidden" name="method" value="<%= locals.authMode === 'ldap' ? 'ldap' : 'local' %>">
+          <input type="hidden" name="method" value="<%= I18N.method %>" :value="method">
           <% const authMode = locals.authMode === 'both' ? 'both' : (locals.authMode === 'ldap' ? 'ldap' : 'local'); %>
           <% if (authMode === 'both') { %>
           <div class="mb-3">
             <label class="form-label"><%= t('login.method') %></label>
             <div class="d-flex gap-2">
-              <input type="radio" class="btn-check" name="method-choice" id="method-local" value="local" checked
-                     onchange="document.getElementsByName('method')[0].value='local'">
+              <input type="radio" class="btn-check" name="method-choice" id="method-local" value="local" checked x-model="method">
               <label class="btn btn-outline-secondary flex-fill" for="method-local">
                 <i class="ti ti-device-desktop me-1"></i><%= t('login.methodLocal') %>
               </label>
-              <input type="radio" class="btn-check" name="method-choice" id="method-ldap" value="ldap"
-                     onchange="document.getElementsByName('method')[0].value='ldap'">
+              <input type="radio" class="btn-check" name="method-choice" id="method-ldap" value="ldap" x-model="method">
               <label class="btn btn-outline-secondary flex-fill" for="method-ldap">
                 <i class="ti ti-building me-1"></i><%= t('login.methodLdap') %>
               </label>
@@ -70,7 +81,14 @@
           </div>
           <div class="mb-3">
             <label class="form-label" for="login-password"><%= t('login.password') %></label>
-            <input type="password" id="login-password" name="password" class="form-control" placeholder="<%= t('login.password') %>" autocomplete="current-password" required>
+            <div class="input-group">
+              <input type="password" :type="showPwd ? 'text' : 'password'" id="login-password" name="password" class="form-control" placeholder="<%= t('login.password') %>" autocomplete="current-password" required>
+              <button class="btn btn-outline-secondary" type="button" @click="showPwd = !showPwd"
+                      :aria-label="showPwd ? T.hidePassword : T.showPassword"
+                      :title="showPwd ? T.hidePassword : T.showPassword">
+                <i class="ti" :class="showPwd ? 'ti-eye-off' : 'ti-eye'"></i>
+              </button>
+            </div>
           </div>
           <div class="mb-3">
             <label class="form-label" for="login-purpose"><%= t('login.purpose') %></label>
@@ -78,7 +96,10 @@
           </div>
           <div class="form-footer">
             <button type="submit" class="btn btn-primary w-100">
-              <i class="ti ti-login me-1"></i><%= t('login.submit') %>
+              <span x-show="!submitting"><i class="ti ti-login me-1"></i><%= t('login.submit') %></span>
+              <span x-show="submitting" style="display:none">
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span x-text="T.submitting"></span>
+              </span>
             </button>
           </div>
         </form>
@@ -106,5 +127,22 @@
 <script src="/static/js/htmx.min.js"></script>
 <script src="/static/js/tabler.min.js"></script>
 <script src="/static/js/app.js"></script>
+<script>
+  // 页面组件：认证方式 / 密码可见性 / 提交中状态；表单提交与错误回显统一走 HTMX
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('login-i18n').textContent);
+
+    Alpine.data('loginPage', function () {
+      return {
+        T: i18n,
+        method: i18n.method, // 认证方式（both 模式下随单选框切换，hidden 域同步）
+        showPwd: false,      // 密码明文 / 密文
+        submitting: false,   // HTMX 请求进行中（按钮禁用由 app.js 统一处理）
+      };
+    });
+  });
+</script>
+<!-- Alpine.js：须在 app.js 之后加载（app.js 通过 alpine:init 注册 store / 组件） -->
+<script src="/static/js/alpine.min.js" defer></script>
 </body>
 </html>
