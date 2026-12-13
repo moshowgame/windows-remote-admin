@@ -65,15 +65,16 @@ async function buildApp() {
   app.decorate('auditLog', loggers.audit);
   app.decorate('audit', auditFn);
 
-  // 整页渲染辅助：自动注入 csrf / username / role / i18n
+  // 整页渲染辅助：自动注入 csrf / username / role / hostname / i18n
   app.decorateReply('renderPage', function renderPage(view, data = {}) {
     const csrf = this.generateCsrf();
     const username = this.request.session ? this.request.session.get('username') || '' : '';
     const role = this.request.session ? this.request.session.get('role') || 'admin' : 'admin';
     const t = i18n.of(this.request);
+    const hostname = require('node:os').hostname(); // 侧边栏展示当前管理目标主机
     // 动态页面禁缓存：防止浏览器启发式缓存把旧版本 HTML（含过期文案）当作当前页
     this.header('Cache-Control', 'no-store, max-age=0');
-    return this.view(view, { ...data, csrf, username, role, t, lang: i18n.detect(this.request) });
+    return this.view(view, { ...data, csrf, username, role, hostname, t, lang: i18n.detect(this.request) });
   });
 
   // 写操作守卫：只读账号访问写路由直接 403（错误处理器统一转为 HTMX toast / 错误页）

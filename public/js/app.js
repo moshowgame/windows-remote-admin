@@ -257,9 +257,21 @@
         q: '',
         apply: function () {
           var kw = this.q.trim().toLowerCase();
-          document.querySelectorAll('#sidebar-menu .navbar-nav > li').forEach(function (li) {
-            var text = (li.textContent || '').toLowerCase();
-            li.classList.toggle('d-none', !!kw && text.indexOf(kw) === -1);
+          // 分组过滤：组内条目逐个匹配；整组都不匹配时连组标题一起隐藏
+          document.querySelectorAll('#sidebar-menu [data-nav-group]').forEach(function (group) {
+            var visible = 0;
+            group.querySelectorAll('.nav-item').forEach(function (li) {
+              var show = !kw || (li.textContent || '').toLowerCase().indexOf(kw) !== -1;
+              li.classList.toggle('d-none', !show);
+              if (show) visible++;
+            });
+            group.classList.toggle('d-none', !!kw && visible === 0);
+          });
+          // 组外条目（如语言切换）
+          document.querySelectorAll('#sidebar-menu .navbar-nav > li.nav-item').forEach(function (li) {
+            if (li.closest('[data-nav-group]')) return;
+            var show = !kw || (li.textContent || '').toLowerCase().indexOf(kw) !== -1;
+            li.classList.toggle('d-none', !show);
           });
         },
       };

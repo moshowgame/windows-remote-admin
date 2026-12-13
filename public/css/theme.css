@@ -113,6 +113,52 @@ button:focus-visible,
   border-right: 1px solid var(--wra-border);
 }
 
+/* 分组导航：小号大写标题 */
+.wra-nav-group-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--wra-text-muted);
+  margin: 0.875rem 1.125rem 0.25rem;
+  user-select: none;
+}
+.wra-nav-group:first-child .wra-nav-group-label { margin-top: 0.375rem; }
+.wra-nav-group > .navbar-nav { flex-direction: column; }
+
+/* 主机名徽章（侧边栏） */
+.wra-host-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: var(--wra-surface-sunken);
+  border: 1px solid var(--wra-border);
+  color: var(--wra-text-secondary);
+  font-size: 0.6875rem;
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  max-width: 100%;
+}
+.wra-host-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wra-host-chip i { color: var(--wra-brand); }
+
+/* 主机名（顶栏） */
+.wra-host-topbar {
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--wra-surface-sunken);
+  border: 1px solid var(--wra-border);
+  color: var(--wra-text-secondary);
+  font-size: 0.75rem;
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .navbar-vertical .navbar-brand {
   color: var(--wra-text);
   font-weight: 650;
@@ -136,7 +182,20 @@ button:focus-visible,
   color: var(--wra-text-secondary);
   font-weight: 500;
   font-size: 0.875rem;
+  position: relative;
   transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+/* 激活项：品牌色左缘指示条 */
+.navbar-vertical .nav-item.active > .nav-link::before {
+  content: '';
+  position: absolute;
+  left: -0.625rem;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--wra-brand);
 }
 
 .navbar-vertical .nav-link .nav-link-icon {
@@ -369,3 +428,11 @@ code {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---- 细节：选中文本色 / 弹窗背景轻微模糊 ---- */
+::selection {
+  background: color-mix(in srgb, var(--wra-brand) 22%, transparent);
+  color: inherit;
+}
+
+.modal-backdrop.show { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
