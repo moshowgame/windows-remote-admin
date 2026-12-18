@@ -1,0 +1,19 @@
+  // 11) 安全响应头与 CSP（XSS / 点击劫持 / MIME 嗅探 / TLS 下限）
+  const sec = await app.inject({ method: 'GET', url: '/login', headers: { cookie } });
+  const csp = String(sec.headers['content-security-policy'] || '');
+  check('下发 CSP 且 script-src 含 nonce', /script-src[^;]*'nonce-[^']+'/.test(csp), csp.slice(0, 100));
+  check('CSP script-src 不含 unsafe-inline', !/script-src[^;]*unsafe-inline/.test(csp));
+  const nonceM = csp.match(/'nonce-([^']+)'/);
+  const inlineM = [...String(sec.body).matchAll(/<script nonce="([^"]+)"/g)].map((x) => x[1]);
+  check('内联脚本 nonce 与 CSP 一致', !!nonceM && inlineM.length > 0 && inlineM.every((x) => x === nonceM[1]), 'inline=' + inlineM.length);
+  check('X-Content-Type-Options: nosniff', sec.headers['x-content-type-options'] === 'nosniff');
+  check('X-Frame-Options: DENY', sec.headers['x-frame-options'] === 'DENY');
+  check('Referrer-Policy: no-referrer', sec.headers['referrer-policy'] === 'no-referrer');
+  check('明文响应不下发 HSTS', !sec.headers['strict-transport-security']);
+  check('页面无内联 onclick', !/onclick=/.test(String(sec.body)));
+  const sc = String(sec.headers['set-cookie'] || '');
+  check('会话 Cookie HttpOnly + SameSite=Lax', /HttpOnly/i.test(sc) && /SameSite=Lax/i.test(sc));
+  check('明文下会话 Cookie 不带 Secure', !/;\s*Secure/i.test(sc));
+  const securityLib = require('../src/lib/security');
+  check('TLS 下限为 TLSv1.2', securityLib.TLS_MIN_VERSION === 'TLSv1.2', securityLib.TLS_MIN_VERSION);
+  check('TLS 套件仅 ECDHE + AEAD', securityLib.TLS_CIPHERS.split(':').every((c) => c.startsWith('ECDHE') && (c.includes('GCM') || c.includes('CHACHA20'))));

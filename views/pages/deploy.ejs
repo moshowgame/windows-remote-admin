@@ -177,7 +177,7 @@
 <div class="modal-backdrop fade show" x-show="rollbackOpen" x-cloak @click="rollbackOpen = false"></div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：上传/确认部署是声明式 hx-post；回滚确认框与提交由 Alpine + htmx.ajax 驱动
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('deploy-i18n').textContent);

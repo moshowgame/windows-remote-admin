@@ -185,7 +185,7 @@
        @click="ruleOpen = false; cf.open = false"></div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：筛选 / 弹窗 / 确认框全部声明式（x-data），服务端交互统一走 HTMX（htmx.ajax + HX-Trigger toast）
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('fw-i18n').textContent);

@@ -6,7 +6,7 @@
 //     因为原地更新不执行 npm install，静态资源必须随包携带
 const fs = require('node:fs');
 const path = require('node:path');
-const archiver = require('archiver');
+const { createZipArchive } = require('../src/lib/archiver');
 
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -56,7 +56,7 @@ async function main() {
 
   if (DEPLOY_MODE) {
     // 部署包：仅白名单条目（/deploy 预检对其他条目一律拒绝），public/ 全量含 vendor
-    for (const f of ['server.js', 'package.json']) {
+    for (const f of ['server.js', 'package.json', 'package-lock.json']) {
       entries.push({ abs: path.join(ROOT, f), rel: f });
     }
     for (const d of ['src', 'views', 'scripts']) {
@@ -89,7 +89,7 @@ async function main() {
   fs.rmSync(target, { force: true });
 
   const output = fs.createWriteStream(target);
-  const archive = archiver('zip', { zlib: { level: 9 } });
+  const archive = await createZipArchive({ zlib: { level: 9 } });
   const finished = new Promise((resolve, reject) => {
     output.on('close', () => resolve());
     archive.on('error', reject);

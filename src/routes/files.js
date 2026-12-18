@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
-const archiver = require('archiver');
+const { createZipArchive } = require('../lib/archiver');
 
 const filesystem = require('../services/filesystem');
 const { PathError, resolveUserPath, sizeText } = filesystem;
@@ -160,7 +160,7 @@ module.exports = async function filesRoutes(app) {
       `attachment; filename*=UTF-8''${encodeURIComponent(zipName)}`
     );
     audit(request, '打包下载', { count: paths.length });
-    const ar = archiver('zip', { zlib: { level: 5 } });
+    const ar = await createZipArchive({ zlib: { level: 5 } });
     for (const { p, st } of stats) {
       if (st.isDirectory()) ar.directory(p, path.basename(p));
       else ar.file(p, { name: path.basename(p) });

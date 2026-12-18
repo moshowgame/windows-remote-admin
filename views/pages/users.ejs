@@ -107,7 +107,7 @@
        @click="cfOpen = false; pwdOpen = false"></div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：搜索是声明式 hx-get；确认框 / 密码框状态由 Alpine 持有，提交走 htmx.ajax
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('users-i18n').textContent);

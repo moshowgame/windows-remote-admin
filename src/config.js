@@ -38,6 +38,22 @@ if (env.WRA_PATH_WHITELIST !== undefined) {
 }
 if (env.WRA_LOG_RETENTION) config.logRetentionDays = num(env.WRA_LOG_RETENTION);
 
+// 4. HTTPS（可选）：应用自身终结 TLS 时启用。
+//    TLS 下限硬编码在 src/lib/security.js（TLS_MIN_VERSION='TLSv1.2'），此处不提供任何调低入口。
+//    证书用文件路径指定（.env 里塞 PEM 多行文本不便）：WRA_HTTPS_KEY_FILE / WRA_HTTPS_CERT_FILE
+if (!config.https || typeof config.https !== 'object') config.https = {};
+const httpsCfg = config.https;
+if (httpsCfg.enabled === undefined) httpsCfg.enabled = false;
+if (!httpsCfg.keyFile) httpsCfg.keyFile = '';
+if (!httpsCfg.certFile) httpsCfg.certFile = '';
+if (!httpsCfg.port) httpsCfg.port = 0;
+if (env.WRA_HTTPS_ENABLED !== undefined) {
+  httpsCfg.enabled = env.WRA_HTTPS_ENABLED === 'true' || env.WRA_HTTPS_ENABLED === '1';
+}
+if (env.WRA_HTTPS_KEY_FILE) httpsCfg.keyFile = env.WRA_HTTPS_KEY_FILE;
+if (env.WRA_HTTPS_CERT_FILE) httpsCfg.certFile = env.WRA_HTTPS_CERT_FILE;
+if (env.WRA_HTTPS_PORT) httpsCfg.port = num(env.WRA_HTTPS_PORT);
+
 // trustProxy：默认只信任「本机」发来的 X-Forwarded-For。
 // 依据：反代通常与 WRA 同机（nginx/IIS on localhost），此时取真实客户端 IP 是对的；
 //       而 WRA 直连暴露时，对端是内网/公网 IP，若无条件信任 XFF，攻击者随机伪造

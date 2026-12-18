@@ -22,7 +22,7 @@
   <%- include('../partials/settings-form') %>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：快速访问动态增删行由 Alpine 声明式维护（x-for），保存仍走表单 hx-post
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('settings-i18n').textContent);

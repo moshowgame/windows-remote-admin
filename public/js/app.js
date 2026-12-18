@@ -8,6 +8,18 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // ---- CSP 加固（配合服务端下发的严格 CSP）----
+  // 1) 关闭 htmx 的 eval 通道（hx-on / js: 前缀）：本项目未使用这些特性，
+  //    一旦误用将直接抛错而不是静默执行（fail-closed）。
+  if (window.htmx) window.htmx.config.allowEval = false;
+  // 2) 事件委托替代内联 onclick：严格 CSP（无 unsafe-inline）会拦截内联事件属性。
+  document.body.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-wra-dismiss]') : null;
+    if (!btn) return;
+    var card = btn.closest('.card');
+    if (card) card.remove();
+  });
+
   // 全局 Toast（基于 Tabler/Bootstrap 5 的样式，纯 DOM 实现）
   // 注意：tabler.min.js 是 IIFE 打包，不暴露 window.bootstrap（无 bootstrap.Toast 可用），
   // 因此直接加 .show 类展示并定时移除；关闭按钮手动移除元素

@@ -139,7 +139,7 @@
   <div id="hc-sink" class="d-none"></div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：表单 / Tab / 响应展示全部声明式（x-data），发送统一走 HTMX（htmx.ajax swap:none + 解析 JSON）
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('hc-i18n').textContent);

@@ -104,7 +104,7 @@
   <div class="modal-backdrop fade show" x-show="confirmOpen" x-cloak @click="confirmOpen = false"></div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：状态声明式（x-data），服务端交互统一走 HTMX（htmx.ajax / hx-get）
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('dns-i18n').textContent);

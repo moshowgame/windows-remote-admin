@@ -167,7 +167,7 @@ gcloud compute firewall-rules create allow-wra-<%= port %> --direction=INGRESS -
   </div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：环境检测走声明式 hx-post（服务端 partial + OOB），仅命令复制是本地状态
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('setup-i18n').textContent);

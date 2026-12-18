@@ -21,7 +21,7 @@ const PENDING_FILE = path.join(ROOT, 'data', 'deploy-pending.json');
 const RESULT_FILE = path.join(ROOT, 'data', 'deploy-last-result.json');
 
 // 备份/覆盖涉及的代码项（存在才处理）
-const CODE_ITEMS = ['package.json', 'server.js', 'src', 'public', 'views', 'scripts'];
+const CODE_ITEMS = ['package.json', 'package-lock.json', 'server.js', 'src', 'public', 'views', 'scripts'];
 // 包内允许的顶层目录
 const ALLOWED_DIRS = new Set(['src', 'public', 'views', 'scripts']);
 // 禁止出现的顶层条目（运行时数据/凭据，绝不覆盖）
@@ -57,14 +57,14 @@ function classifyEntry(fileName, allFirstSegs) {
   let parts = fileName.split('/').filter(Boolean);
   if (!parts.length) return null;
   // 全部条目共用同一个不在白名单里的顶层目录 → 视为打包外壳，剥离
-  if (allFirstSegs.size === 1 && !ALLOWED_DIRS.has(parts[0]) && parts[0] !== 'package.json' && parts[0] !== 'server.js') {
+  if (allFirstSegs.size === 1 && !ALLOWED_DIRS.has(parts[0]) && parts[0] !== 'package.json' && parts[0] !== 'package-lock.json' && parts[0] !== 'server.js') {
     parts = parts.slice(1);
     if (!parts.length) return null;
   }
   const top = parts[0];
   if (top === 'node_modules') return { rel: parts.join('/'), cls: 'strip' };
   if (FORBIDDEN_DIRS.has(top)) return { rel: parts.join('/'), cls: 'forbidden' };
-  if (top === 'package.json' || top === 'server.js' || ALLOWED_DIRS.has(top)) return { rel: parts.join('/'), cls: 'allowed' };
+  if (top === 'package.json' || top === 'package-lock.json' || top === 'server.js' || ALLOWED_DIRS.has(top)) return { rel: parts.join('/'), cls: 'allowed' };
   if (top.startsWith('.env')) return { rel: parts.join('/'), cls: 'forbidden' };
   return { rel: parts.join('/'), cls: 'unknown' };
 }

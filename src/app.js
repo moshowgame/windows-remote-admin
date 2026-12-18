@@ -14,6 +14,7 @@ const multipart = require('@fastify/multipart');
 
 const { config, ROOT, ensureSessionKey, resolveTrustProxy } = require('./config');
 const { jsonForScript } = require('./lib/json');
+const { createNonce, securityHeaders, isSecureRequest } = require('./lib/security');
 const { buildLoggers } = require('./logging');
 const i18n = require('./i18n');
 
@@ -80,9 +81,17 @@ async function buildApp() {
 
   const app = fastify({
     loggerInstance: loggers.app,
-    disableRequestLogging: true, // 关闭默认请求日志（防敏感头泄露），access 流由 onResponse 钩子写
+    // Fastify 5.12 起顶层 disableRequestLogging 已弃用（fastify@6 将移除），改用公开导出的
+    // LogController，语义一致：关闭默认请求生命周期日志（防敏感头泄露），access 流仍由 onResponse 钩子写
+    logController: new fastify.LogController({ disableRequestLogging: true }),
     trustProxy: resolveTrustProxy(), // 默认只信任本机反代的 X-Forwarded-For（防伪造 IP 绕过限流/审计）
     bodyLimit: 20 * 1024 * 1024, // 编辑器保存 10MB 文本（表单编码会膨胀），留足余量
+  });
+
+  // ---- CSP nonce：尽早生成（onRequest 先于插件钩子与 preHandler）----
+  // 任何渲染路径（页面 / 登录页 / 错误页）都要用到它，故放在最前面生成。
+  app.addHook('onRequest', async (request) => {
+    request.nonce = createNonce();
   });
 
   // ---- 全局装饰 ----
@@ -99,7 +108,7 @@ async function buildApp() {
     const hostname = require('node:os').hostname(); // 侧边栏展示当前管理目标主机
     // 动态页面禁缓存：防止浏览器启发式缓存把旧版本 HTML（含过期文案）当作当前页
     this.header('Cache-Control', 'no-store, max-age=0');
-    return this.view(view, { ...data, csrf, username, role, hostname, t, lang: i18n.detect(this.request), jsonForScript });
+    return this.view(view, { ...data, csrf, username, role, hostname, t, lang: i18n.detect(this.request), jsonForScript, nonce: this.request.nonce });
   });
 
   // 写操作守卫：只读账号访问写路由直接 403（错误处理器统一转为 HTMX toast / 错误页）
@@ -161,9 +170,29 @@ async function buildApp() {
   app.addHook('preHandler', authenticate);
 
   // i18n：preHandler 阶段统一挂 request.t 并写入 reply.locals（partial 渲染也自动可用）
+  // 同时生成本次请求的 CSP nonce：视图内联脚本凭此通过严格 CSP（无 unsafe-inline）
   app.addHook('preHandler', async (request, reply) => {
     request.t = i18n.of(request);
-    reply.locals = { t: request.t, lang: i18n.detect(request), jsonForScript };
+    request.nonce = createNonce();
+    reply.locals = { t: request.t, lang: i18n.detect(request), jsonForScript, nonce: request.nonce };
+  });
+
+  // TLS 下：会话 Cookie 追加 Secure 标志。
+  // 明文部署保持原样（不锁死现有 HTTP 环境）；经 TLS 到达时才升级为 Secure。
+  app.addHook('preHandler', async (request) => {
+    if (!isSecureRequest(request)) return;
+    if (request.session && typeof request.session.options === 'function') {
+      request.session.options({ secure: true });
+    }
+  });
+
+  // 安全响应头：CSP（nonce 与本次请求一致）+ nosniff + 禁止 framing + 引用来源策略等。
+  // HSTS 仅在确实经 TLS 到达时下发（明文下下发 HSTS 无意义且会误导浏览器）。
+  app.addHook('onSend', async (request, reply, payload) => {
+    const nonce = request.nonce || (request.nonce = createNonce());
+    const headers = securityHeaders(nonce, isSecureRequest(request));
+    for (const key of Object.keys(headers)) reply.header(key, headers[key]);
+    return payload;
   });
 
   // ---- 错误处理 ----
@@ -183,6 +212,7 @@ async function buildApp() {
         active: '',
         code: status,
         message: msg,
+        nonce: request.nonce,
       });
     } catch {
       return reply.type('text/html; charset=utf-8').send(

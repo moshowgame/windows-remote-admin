@@ -28,7 +28,7 @@
         </div>
       </div>
       <% if (task.status === 'done' || task.status === 'error') { %>
-        <button class="btn btn-sm btn-ghost-secondary" type="button" onclick="this.closest('.card').remove()" title="<%= t('files.dismiss') %>">
+        <button class="btn btn-sm btn-ghost-secondary" type="button" data-wra-dismiss="1" title="<%= t('files.dismiss') %>">
           <i class="ti ti-x"></i>
         </button>
       <% } %>

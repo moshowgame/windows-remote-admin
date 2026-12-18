@@ -37,7 +37,7 @@
   </div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：过滤状态声明式（x-data / x-show），刷新走 HTMX
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('updates-i18n').textContent);

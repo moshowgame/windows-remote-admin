@@ -6,7 +6,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const yauzl = require('yauzl');
-const archiver = require('archiver');
+const { createZipArchive } = require('../lib/archiver');
 const { config } = require('../config');
 const { PathError, sizeText, stampNow } = require('./filesystem');
 
@@ -203,11 +203,12 @@ function extractZip(zipPath, taskId) {
 }
 
 // 压缩：sources 为绝对路径数组，目录整体打包（含目录本身）
-function compressZip(sources, destZip, taskId) {
+async function compressZip(sources, destZip, taskId) {
+  // archiver v8 为 ESM 且无默认导出，统一走适配层构造 zip 归档器
+  const ar = await createZipArchive({ zlib: { level: 6 } });
   return new Promise((resolve, reject) => {
     let settled = false;
     const ws = fs.createWriteStream(destZip);
-    const ar = archiver('zip', { zlib: { level: 6 } });
     let lastPct = -1;
 
     const fail = (e) => {

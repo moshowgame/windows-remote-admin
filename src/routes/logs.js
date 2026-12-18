@@ -378,7 +378,7 @@ module.exports = async function logsRoutes(app) {
   app.get('/logs', async (request, reply) => {
     const q = request.query;
     const dir = q.dir ? resolveUserPath(q.dir, path.join(ROOT, 'logs')) : path.join(ROOT, 'logs');
-    // pino-roll 按天轮转后活动文件带 .N 后缀（如 app.log.2），默认需覆盖
+    // pino-roll 按天轮转后活动文件带日期与 .N 后缀（如 app.2026-12-18.1.log），默认需覆盖
     const pattern = String(q.pattern || '*.log*');
     const days = normalizeDays(q.days);
     const keyword = String(q.keyword || '');

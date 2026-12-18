@@ -14,6 +14,12 @@
     { "label": "ProgramData", "path": "C:\\ProgramData" }
   ],
   "logRetentionDays": 30,
+  "https": {
+    "enabled": false,
+    "keyFile": "",
+    "certFile": "",
+    "port": 0
+  },
   "auth": {
     "mode": "local",
     "ldap": {

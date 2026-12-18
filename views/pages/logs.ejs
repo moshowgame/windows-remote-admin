@@ -194,7 +194,7 @@
   <div id="logs-grep-sink" x-ref="grepSink" class="d-none"></div>
 </div>
 
-<script>
+<script nonce="<%= nonce %>">
   // 页面组件：状态全部声明式（x-data），服务端交互统一走 HTMX（hx-get / htmx.ajax）
   document.addEventListener('alpine:init', function () {
     var i18n = JSON.parse(document.getElementById('logs-i18n').textContent);

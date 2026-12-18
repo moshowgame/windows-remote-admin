@@ -75,7 +75,7 @@
     </div>
   </div>
 
-  <script>
+  <script nonce="<%= nonce %>">
     // 页面组件：行号列 / 状态栏 / 脏检查 / Ctrl+S 全部声明式（x-data），保存走表单 hx-post
     document.addEventListener('alpine:init', function () {
       var cfg = JSON.parse(document.getElementById('editor-i18n').textContent);
