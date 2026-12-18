@@ -7,7 +7,7 @@
     copied: t('tpam.copied'),
   };
 %>
-<script type="application/json" id="tpam-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="tpam-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="tpamPage()"
      x-effect="document.body.classList.toggle('modal-open', revokeOpen)">

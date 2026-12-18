@@ -31,7 +31,7 @@
   };
 %>
 <body class="d-flex flex-column wra-login-body" x-data="loginPage()" hx-headers='{"X-CSRF-Token":"<%= csrf %>"}'>
-<script type="application/json" id="login-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="login-i18n"><%- jsonForScript(I18N) %></script>
 <a href="#" class="nav-link wra-login-theme" id="theme-toggle" @click.prevent="$store.theme.toggle()"
    aria-label="<%= t('nav.theme') %>" title="<%= t('login.themeHint') %>">
   <i class="ti" :class="$store.theme.dark ? 'ti-sun' : 'ti-moon'"></i>

@@ -5,7 +5,7 @@
     copied: t('setup.copied'),
   };
 %>
-<script type="application/json" id="setup-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="setup-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="setupPage()">
   <div class="page-header d-print-none mb-3">

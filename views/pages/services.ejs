@@ -15,7 +15,7 @@
     kw: kw,
   };
 %>
-<script type="application/json" id="services-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="services-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="servicesPage()" x-effect="document.body.classList.toggle('modal-open', confirmOpen || regOpen)"
      @svc-register-done.window="regOpen = false">

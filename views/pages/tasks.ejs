@@ -16,7 +16,7 @@
     state: state,
   };
 %>
-<script type="application/json" id="tasks-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="tasks-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="tasksPage()"
      x-effect="document.body.classList.toggle('modal-open', confirmOpen || createOpen || xmlOpen)">

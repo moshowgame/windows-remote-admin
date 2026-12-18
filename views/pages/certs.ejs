@@ -9,9 +9,9 @@
     pfxPwd: t('certs.pfxPwd'),
   };
 %>
-<script type="application/json" id="certs-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="certs-i18n"><%- jsonForScript(I18N) %></script>
 <%# 服务端初始筛选状态同样走 JSON 注入，避免在 JS 字符串里做转义 %>
-<script type="application/json" id="certs-data"><%- JSON.stringify({ store: store, state: state, kw: kw }) %></script>
+<script type="application/json" id="certs-data"><%- jsonForScript({ store: store, state: state, kw: kw }) %></script>
 
 <div x-data="certsPage()"
      x-effect="document.body.classList.toggle('modal-open', detailOpen || delOpen || importOpen || pfxOpen)">

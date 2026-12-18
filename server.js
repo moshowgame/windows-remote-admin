@@ -3,6 +3,14 @@
 // 入口：构建应用并监听端口
 const path = require('node:path');
 const fs = require('node:fs');
+
+// ★ .env 必须早于业务模块加载：src/config.js 在「模块求值期」读取 process.env，
+//   若 .env 在 require('./src/app') 之后才载入，WRA_PORT / WRA_PATH_WHITELIST /
+//   WRA_LOG_RETENTION / WRA_BOOT_TIMEOUT_MS 等 9 项配置会全部静默失效（无任何报错）。
+//   loadDotenv 是函数声明（已提升），此处调用安全。
+const envLoaded = loadDotenv(path.join(__dirname, '.env'));
+if (envLoaded > 0) console.log(`[WRA] 已从程序目录加载 .env（${envLoaded} 个变量）`);
+
 const gate = require('./src/boot-gate');
 const { buildApp } = require('./src/app');
 
@@ -37,9 +45,6 @@ function loadDotenv(file) {
   }
   return count;
 }
-
-const envLoaded = loadDotenv(path.join(__dirname, '.env'));
-if (envLoaded > 0) console.log(`[WRA] 已从程序目录加载 .env（${envLoaded} 个变量）`);
 
 async function main() {
   const app = await buildApp();

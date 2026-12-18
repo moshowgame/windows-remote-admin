@@ -14,10 +14,16 @@
     continueScan: t('logs.continueScan'),
     grepFailed: t('logs.grepFailed'),
     selectFileFirst: t('logs.selectFileFirst'),
+    grepStale: t('logs.grepStale'),
+    grepScanAnyway: t('logs.grepScanAnyway'),
+    grepStopTitle: t('logs.grepStopTitle'),
+    grepAuto: t('logs.grepAuto'),
+    grepAutoTitle: t('logs.grepAutoTitle'),
+    grepTruncated: t('logs.grepTruncated'),
     keyword: keyword,
   };
 %>
-<script type="application/json" id="logs-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="logs-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="logsPage()">
   <div class="page-header d-print-none mb-3">
@@ -49,7 +55,7 @@
               </div>
               <div class="col-5">
                 <label class="form-label small mb-1"><%= t('logs.recentDays') %></label>
-                <input name="days" type="number" min="1" max="365" class="form-control form-control-sm" value="<%= days %>">
+                <input id="log-days" name="days" type="number" min="1" max="365" class="form-control form-control-sm" value="<%= days %>">
               </div>
             </div>
             <button type="submit" class="btn btn-primary btn-sm w-100">
@@ -120,12 +126,34 @@
                           @click="removeBlock(b.id)">
                     <i class="ti ti-x"></i>
                   </button>
+                  <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-stop"
+                          x-show="b.busy && b.auto && !b.skipped" :title="T.grepStopTitle"
+                          @click="stopAuto(b.id)">
+                    <i class="ti ti-player-stop"></i>
+                  </button>
                   <button type="button" class="btn btn-sm btn-ghost-secondary m-1 grep-more"
-                          x-show="b.hasMore && !b.busy && !b.done" @click="scan(b.id)">
+                          x-show="b.hasMore && !b.busy && !b.done && !b.auto && !b.skipped" @click="scan(b.id)">
                     <i class="ti ti-player-play me-1"></i><%= t('logs.continueScan') %>
                   </button>
+                  <button type="button" class="btn btn-sm btn-ghost-secondary m-1 grep-auto"
+                          x-show="b.hasMore && !b.busy && !b.done && !b.auto && !b.skipped" :title="T.grepAutoTitle"
+                          @click="b.auto = true; scan(b.id)">
+                    <i class="ti ti-player-track-next me-1"></i><%= t('logs.grepAuto') %>
+                  </button>
+                </div>
+                <% /* 扫描进度条：总大小已知且在扫时显示 */ %>
+                <div class="progress" x-show="b.busy && b.size > 0 && !b.skipped" style="height: 2px; border-radius: 0;">
+                  <div class="progress-bar bg-primary" :style="'width:' + progressOf(b) + '%'"></div>
                 </div>
                 <div class="card-body p-0">
+                  <div class="text-warning small px-2 py-2" x-show="b.skipped">
+                    <i class="ti ti-clock-stop me-1"></i>
+                    <span x-text="T.grepStale.replace('{t}', b.mtimeText)"></span>
+                    <button type="button" class="btn btn-sm btn-outline-warning ms-2"
+                            @click="b.force = true; b.skipped = false; scan(b.id)">
+                      <i class="ti ti-player-play me-1"></i><span x-text="T.grepScanAnyway"></span>
+                    </button>
+                  </div>
                   <div class="log-view grep-view">
                     <div class="grep-body">
                       <% /* 匹配片段 <mark> 高亮：全部走 x-text，避免 HTML 拼接注入 */ %>
@@ -147,6 +175,9 @@
                           </template>
                         </div>
                       </template>
+                      <div class="text-warning small px-2 py-1" x-show="b.truncated">
+                        <i class="ti ti-alert-triangle me-1"></i><span x-text="T.grepTruncated.replace('{n}', b.total)"></span>
+                      </div>
                       <div class="text-danger small p-2" x-show="b.err" x-text="b.err"></div>
                     </div>
                   </div>
@@ -245,6 +276,13 @@
             segs: [],
             err: '',
             pendingPath: '',
+            auto: true,      // 自动续扫：命中继续按钮后无需手动逐批点击
+            force: false,    // 绕过 Recent(days) 超龄门槛
+            skipped: false,  // 文件超出时间窗被快速拒绝
+            truncated: false, // 命中过多仅展示部分（服务端输出预算）
+            elapsedMs: 0,
+            size: 0,
+            mtimeText: '',
           };
           this.blocks.push(b);
           // 一律通过响应式数组取回块对象再改写，保证模板能感知状态变化
@@ -270,11 +308,15 @@
           var i = this.blockIndex(id);
           if (i < 0) return;
           var b = this.blocks[i];
-          if (b.busy) return;
+          if (b.busy || b.skipped) return;
           b.busy = true;
+          // days 取 Recent(days) 输入框当前值：服务端据此对超龄文件快速拒绝（不读任何字节）
+          var daysEl = document.getElementById('log-days');
+          var days = daysEl ? (parseInt(daysEl.value, 10) || 0) : 0;
           var path = '/logs/grep?file=' + encodeURIComponent(this.currentFile()) +
             '&keyword=' + encodeURIComponent(b.keyword) +
-            '&context=' + b.context + '&limit=' + this.gLimit + '&start=' + b.start;
+            '&context=' + b.context + '&limit=' + this.gLimit + '&start=' + b.start +
+            '&days=' + days + '&force=' + (b.force ? '1' : '0');
           b.pendingPath = path;
           // 以结果块自身为请求源，多块可并行扫描且互不排队覆盖
           this.$nextTick(function () {
@@ -283,7 +325,13 @@
             }).catch(function () { /* 失败在 afterRequest 里按状态码处理 */ });
           });
         },
+        stopAuto: function (id) {
+          var b = this.blocks[this.blockIndex(id)];
+          if (!b) return;
+          b.auto = false; // 在途请求返回后不再续扫；可点「继续」恢复手动模式
+        },
         onGrep: function (i, detail) {
+          var self = this;
           var b = this.blocks[i];
           if (!b) return;
           var xhr = detail.xhr;
@@ -292,19 +340,39 @@
           if (xhr.status >= 200 && xhr.status < 300) {
             try {
               var data = JSON.parse(xhr.responseText);
+              // 超龄快速拒绝：展示提示 + 「仍要扫描」逃生口，不读任何字节
+              if (data.skipped) {
+                b.skipped = true;
+                b.size = data.size || 0;
+                b.mtimeText = data.mtimeText || '';
+                b.busy = false;
+                return;
+              }
               b.segs = b.segs.concat(this.mapSegments(data.segments || [], b.keyword));
               b.start = data.next || 0;
               b.total += data.matches || 0;
               b.scanned += data.scanned || 0;
+              b.size = data.size || b.size;
+              b.elapsedMs += data.elapsedMs || 0;
+              if (data.truncated) b.truncated = true;
               b.hasMore = !!data.hasMore;
               b.done = !!data.endReached;
               b.endReached = !!data.endReached;
+              // 自动续扫：还有剩余 && 未达匹配上限 && 用户未点停止 → 立即发起下一批
+              if (!b.err && b.hasMore && !b.done && b.auto && b.total < 5000) {
+                setTimeout(function () { self.scan(b.id); }, 0);
+              }
             } catch (err) {
               b.err = this.T.grepFailed.replace('{n}', err.message);
             }
           } else {
             b.err = this.T.grepFailed.replace('{n}', 'HTTP ' + xhr.status);
           }
+        },
+        // 进度百分比：文件总大小已知且未扫完时显示
+        progressOf: function (b) {
+          if (!b.size || b.done) return 100;
+          return Math.min(99, Math.round((b.scanned / b.size) * 100));
         },
         // 片段 → 可渲染结构：命中片段拆成 {t, hit} 片段数组（文本由 x-text 输出，防注入）
         mapSegments: function (segments, keyword) {
@@ -334,9 +402,11 @@
         },
         meta: function (b) {
           var st = b.done ? (b.endReached ? this.T.grepDone : this.T.grepCanContinue) : this.T.grepScanning;
+          var pct = (b.size && !b.done) ? ' · ' + this.progressOf(b) + '%' : '';
+          var el = b.elapsedMs ? ' · ' + (b.elapsedMs / 1000).toFixed(1) + 's' : '';
           return b.keyword + ' · ' + this.T.grepCtx.replace('{n}', b.context) +
             ' · ' + this.T.grepHits.replace('{n}', b.total) +
-            ' · ' + this.T.grepScanned.replace('{n}', this.fmtMB(b.scanned)) + ' · ' + st;
+            ' · ' + this.T.grepScanned.replace('{n}', this.fmtMB(b.scanned)) + pct + el + ' · ' + st;
         },
       };
     });

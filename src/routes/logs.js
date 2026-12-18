@@ -72,49 +72,70 @@ async function tailHtml(file, keyword, maxLines = 500) {
   return readWindow(file, st.size, keyword, maxLines);
 }
 
-// grep 模式：从字节游标 start 向后流式扫描，返回匹配行 + 前/后各 context 行上下文。
-// 关键字不区分大小写（includes 匹配）；上下文组重叠自动合并（组间插入 {skip:N} 省略提示）。
-// 游标精确到字节（逐行累计含换行的字节数），翻页无重复无遗漏；大文件单批最多扫 32MB。
-// 返回 { segments: [{t, m} | {skip}], next, hasMore, matches, scanned, endReached }
+// grep 模式：全文搜索当前文件，抓出所有包含关键字的行（含前/后 context 行上下文）。
+// 性能：indexOf 驱动 —— 整块一次 toLowerCase 后顺序定位命中，仅命中行附近做行切分；
+//       非命中行不触碰字符串 API（旧逐行正则 + 逐行 toLowerCase 在大文件上 CPU 高一个数量级）。
+// 预算：单请求最多扫 256MB / 8s（先到先停；游标精确到已消费行末，前端自动续批拿全量）。
+// 游标：字节精确（按已消费文本实测字节数），续扫无重复无遗漏；上下文组重叠自动合并（组间 {skip:N}）。
+// 输出：MAX_OUT 后静默（matches 仍计数），truncated=true 提示前端「仅显示部分结果」。
+// 返回 { segments: [{t, m} | {skip}], next, hasMore, matches, scanned, endReached, size, mtimeMs, truncated, elapsedMs }
 async function scanGrep(file, { keyword, context = 5, limit = 50, start = 0 }) {
-  const CHUNK = 4 * 1024 * 1024;     // 单块读取 4MB
-  const MAX_SCAN = 32 * 1024 * 1024; // 单次请求最多扫描 32MB
-  const MAX_OUT = 512 * 1024;        // 输出预算：超出后本块内静默（游标仍精确推进）
+  const CHUNK = 4 * 1024 * 1024;        // 单块读取 4MB
+  const MAX_BUDGET = 256 * 1024 * 1024; // 单请求扫描预算（GB 级文件约 4~5 批拿全）
+  const MAX_MS = 8000;                  // 单请求时间预算
+  const MAX_OUT = 512 * 1024;           // 输出预算：超出后静默（游标仍精确推进）
+  const MAX_LINE = 2000;                // 单行上限：防止「超长无换行行」绕过 MAX_OUT 预算
+                                     // （100MB 单行 → 响应体 100MB，JSON.stringify 时内存再翻倍）
 
   const st = await fsp.stat(file);
-  const lower = keyword.toLowerCase();
+  const lowerKw = String(keyword || '').toLowerCase();
   const segments = [];
-  const beforeBuf = [];              // 前 context 行缓冲 [{ no, t }]
+  let prevLines = [];                // 跨块前上下文：上一块末尾 context 行 [{ no, t }]
   let offset = start;
-  let lineNo = 0;
-  let groupEnd = 0;                  // 活动上下文组的结束行号（绝对行号）
+  let lineNo = 0;                    // 已完整消费的全局行数
+  let groupEnd = 0;                  // 活动上下文组的结束行号
   let lastEnd = 0;                   // 最后输出的绝对行号
   let matches = 0;
   let scanned = 0;
   let outBytes = 0;
   let muted = false;
   let next = start;
-  let hitLimit = false;
+  const started = Date.now();
 
-  // 统一输出：自动补组间省略提示；返回是否需要中断（limit/输出预算）
+  // 统一输出：自动补组间省略提示；重复/回退行丢弃（上下文重叠去重）；超预算静默
   const emit = (no, t, m) => {
-    if (muted) return;
+    if (no <= lastEnd) return;
     if (lastEnd > 0 && no > lastEnd + 1) {
       segments.push({ skip: no - lastEnd - 1 });
       outBytes += 32;
     }
-    segments.push({ t, m });
-    outBytes += Buffer.byteLength(t) + 8;
+    if (!muted) {
+      const line = t.length > MAX_LINE ? t.slice(0, MAX_LINE) + '…' : t;
+      segments.push({ t: line, m });
+      outBytes += Buffer.byteLength(line) + 8;
+      if (outBytes > MAX_OUT) muted = true;
+    }
     lastEnd = no;
-    if (outBytes > MAX_OUT) muted = true;
+  };
+
+  // [from, to) 内的换行数（行号计数用）
+  const countNl = (s, from, to) => {
+    let n = 0, p = from;
+    while (p < to) {
+      const q = s.indexOf('\n', p);
+      if (q === -1 || q >= to) break;
+      n++;
+      p = q + 1;
+    }
+    return n;
   };
 
   const fh = await fsp.open(file, 'r');
   try {
     let carry = '';
-    const lineRe = /.*(?:\r\n|\r|\n)|.+$/g;
     scan:
-    while (offset < st.size && scanned < MAX_SCAN) {
+    while (offset < st.size && scanned < MAX_BUDGET) {
+      if (Date.now() - started > MAX_MS) break; // 时间预算：游标已精确，可续扫
       const len = Math.min(CHUNK, st.size - offset);
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, len, offset);
@@ -122,60 +143,158 @@ async function scanGrep(file, { keyword, context = 5, limit = 50, start = 0 }) {
       const chunkStart = offset;
       offset += len;
       const chunkStr = buf.toString('utf8');
-      const carryChars = carry.length;
-      const carryBytes = Buffer.byteLength(carry, 'utf8');
       const text = carry + chunkStr;
+      const lowerText = text.toLowerCase();
       carry = '';
-      let consumed = 0; // 本块内已处理完整行的字节数（含 carry，按 UTF-8 字节计）
 
-      lineRe.lastIndex = 0;
-      let m;
-      while ((m = lineRe.exec(text)) !== null) {
-        const raw = m[0];
-        if (!/\r\n|\r|\n$/.test(raw)) { carry = raw; break; } // 半行留给下一块
-        consumed = carryBytes + Buffer.byteLength(chunkStr.slice(0, lineRe.lastIndex - carryChars), 'utf8');
-        lineNo++;
-        const t = raw.replace(/\r\n|\r|\n$/, '');
-        const hit = lower ? t.toLowerCase().includes(lower) : false;
-
-        if (hit) {
-          matches++;
-          groupEnd = lineNo + context;
-          // 先补输出缓冲里的前置上下文（行号 > lastEnd 且 >= 匹配行 - context）
-          const needFrom = lineNo - context;
-          for (const b of beforeBuf) {
-            if (b.no > lastEnd && b.no >= needFrom) emit(b.no, b.t, false);
+      // 全局行号缓存（双向单调：前/后小步移动均廉价）
+      let cIdx = 0, cNo = 0;
+      const lineNoAt = (idx) => { // idx 为某行行首 → 该行全局行号
+        let n = cNo, p;
+        if (idx >= cIdx) {
+          p = cIdx;
+          while (true) {
+            const q = text.indexOf('\n', p);
+            if (q === -1 || q >= idx) break;
+            n++;
+            p = q + 1;
           }
-          emit(lineNo, t, true);
-        } else if (lineNo <= groupEnd && lineNo > lastEnd) {
-          emit(lineNo, t, false);
+        } else {
+          p = idx;
+          while (true) {
+            const q = text.indexOf('\n', p);
+            if (q === -1 || q >= cIdx) break;
+            n--;
+            p = q + 1;
+          }
         }
+        cIdx = idx;
+        cNo = n;
+        return lineNo + n + 1;
+      };
 
-        beforeBuf.push({ no: lineNo, t });
-        if (beforeBuf.length > context) beforeBuf.shift();
+      let procEnd = 0; // 本块已解决到的行末字符索引（exclusive）
 
-        if (matches >= limit) { next = chunkStart + consumed; hitLimit = true; break scan; }
+      // ---- 块首：补上一块遗留的 after-ctx（行号 lineNo+1..groupEnd，须为本块完整行）----
+      if (groupEnd > lineNo) {
+        let p = 0;
+        for (let no = lineNo + 1; no <= groupEnd; no++) {
+          const nl = text.indexOf('\n', p);
+          if (nl === -1) break; // 未完行，留待下一块
+          emit(no, text.slice(p, nl).replace(/\r$/, ''), false);
+          procEnd = nl + 1;
+          p = nl + 1;
+        }
       }
 
-      next = chunkStart + consumed; // 半行未被消费，下次从其行首继续
+      // ---- 命中驱动扫描：indexOf 顺序定位，仅命中行附近切行 ----
+      let pos = 0;
+      let limitBreak = false;
+      while (matches < limit) {
+        const h = lowerText.indexOf(lowerKw, pos);
+        if (h === -1) break;
+        pos = h + Math.max(lowerKw.length, 1);
+        const ls = text.lastIndexOf('\n', h - 1) + 1; // 命中行行首
+        const nl = text.indexOf('\n', h);
+        if (nl === -1 && offset < st.size) {
+          // 命中行跨块未完整：整行留作 carry，下次从该行行首继续
+          carry = text.slice(ls);
+          procEnd = ls;
+          break;
+        }
+        const lineEnd = nl === -1 ? text.length : nl;
+        if (lineEnd + 1 <= procEnd) continue; // 同一行的后续命中
+        const hitNo = lineNoAt(ls);
+        const t = text.slice(ls, lineEnd).replace(/\r$/, '');
+
+        // 前置上下文：先跨块 prevLines（较旧行），再本块文本内回走（较新行）
+        // 注意：回走是降序取行，必须收集后升序 emit，否则会被 emit 的去重卫兵误丢
+        const needFrom = Math.max(1, hitNo - context);
+        for (const pl of prevLines) {
+          if (pl.no > lastEnd && pl.no >= needFrom) emit(pl.no, pl.t, false);
+        }
+        {
+          const back = [];
+          let s = ls;
+          for (let k = 1; k <= context; k++) {
+            if (s <= 0) break;
+            const pnl = text.lastIndexOf('\n', s - 2);
+            if (pnl === -1) break;
+            const s2 = pnl + 1;
+            const no = hitNo - k;
+            if (no <= lastEnd || no < needFrom) break;
+            back.push({ no, t: text.slice(s2, s).replace(/\r$/, '') });
+            s = s2;
+          }
+          for (let i = back.length - 1; i >= 0; i--) emit(back[i].no, back[i].t, false);
+        }
+
+        matches++;
+        emit(hitNo, t, true);
+        groupEnd = hitNo + context;
+        procEnd = Math.max(procEnd, lineEnd + 1);
+
+        // 后置上下文：从命中行末向后补（本块内完整行；跨块部分由下一块块首补）
+        {
+          let p2 = lineEnd + 1;
+          for (let k = 1; k <= context; k++) {
+            const no = hitNo + k;
+            if (no > groupEnd) break;
+            const nl2 = text.indexOf('\n', p2);
+            if (nl2 === -1) break;
+            emit(no, text.slice(p2, nl2).replace(/\r$/, ''), false);
+            procEnd = Math.max(procEnd, nl2 + 1);
+            p2 = nl2 + 1;
+          }
+        }
+
+        if (matches >= limit) { limitBreak = true; break; }
+      }
+
+      // ---- 块尾游标推进 ----
+      if (limitBreak) {
+        // limit 中断：精确停在最后已解决行末，余下文本下次续扫
+        next = chunkStart + Buffer.byteLength(text.slice(0, procEnd), 'utf8');
+        carry = text.slice(procEnd);
+        lineNo += countNl(text, 0, procEnd);
+        break scan;
+      }
+      if (matches < limit) {
+        // 本块所有完整行均已解决（命中 / 上下文 / 无关行），推进到最后一行行末
+        const lastNl = text.lastIndexOf('\n');
+        if (lastNl !== -1) procEnd = Math.max(procEnd, lastNl + 1);
+      }
+      next = chunkStart + Buffer.byteLength(text.slice(0, procEnd), 'utf8');
+      carry = text.slice(procEnd);
+      lineNo += countNl(text, 0, procEnd);
+
+      // 跨块前上下文窗口：本块末尾最后 context 个完整行
+      {
+        const tmp = [];
+        let end = procEnd;
+        for (let k = 1; k <= context; k++) {
+          if (end <= 0) break;
+          const pnl = text.lastIndexOf('\n', end - 2);
+          if (pnl === -1) break;
+          const s2 = pnl + 1;
+          tmp.push({ no: lineNo - k + 1, t: text.slice(s2, end).replace(/\r$/, '') });
+          end = s2;
+        }
+        tmp.reverse();
+        prevLines = tmp;
+      }
+
       if (carry && offset >= st.size) {
         // 文件末尾的最后一行（无换行符）：按完整行处理
-        lineNo++;
-        const t = carry;
-        const hit = lower ? t.toLowerCase().includes(lower) : false;
-        if (hit) {
-          matches++;
-          groupEnd = lineNo + context;
-          const needFrom = lineNo - context;
-          for (const b of beforeBuf) {
-            if (b.no > lastEnd && b.no >= needFrom) emit(b.no, b.t, false);
-          }
-          emit(lineNo, t, true);
-        } else if (lineNo <= groupEnd && lineNo > lastEnd) {
-          emit(lineNo, t, false);
+        const t = carry.replace(/\r$/, '');
+        const hit = t.toLowerCase().includes(lowerKw);
+        const finalNo = lineNo + 1;
+        const needFrom = Math.max(1, finalNo - context);
+        for (const pl of prevLines) {
+          if (pl.no > lastEnd && pl.no >= needFrom) emit(pl.no, pl.t, false);
         }
-        beforeBuf.push({ no: lineNo, t });
-        if (beforeBuf.length > context) beforeBuf.shift();
+        if (hit) matches++;
+        emit(finalNo, t, hit);
         carry = '';
         next = offset; // 已扫到文件尾
       }
@@ -184,7 +303,6 @@ async function scanGrep(file, { keyword, context = 5, limit = 50, start = 0 }) {
     await fh.close().catch(() => {});
   }
 
-  if (matches >= limit && !hitLimit) hitLimit = true;
   return {
     segments,
     next,
@@ -192,6 +310,10 @@ async function scanGrep(file, { keyword, context = 5, limit = 50, start = 0 }) {
     matches,
     scanned,
     endReached: next >= st.size,
+    size: st.size,          // 前端进度条用
+    mtimeMs: st.mtimeMs,    // 超龄提示用
+    truncated: muted,       // 命中过多仅展示部分
+    elapsedMs: Date.now() - started,
   };
 }
 
@@ -331,6 +453,20 @@ module.exports = async function logsRoutes(app) {
     const full = resolveUserPath(request.query.file);
     const st = await fsp.stat(full).catch(() => null);
     if (!st || st.isDirectory()) throw new PathError(request.t('logs.fileNotFound'));
+    // Recent(days) 快速门槛：文件早于时间窗时一个字节都不读（force=1 由用户显式绕过）
+    // 避免「选中一个几年前的 GB 级日志点搜索 → 卡死」的情况
+    const days = parseInt(request.query.days, 10);
+    const force = String(request.query.force || '') === '1';
+    if (Number.isFinite(days) && days > 0 && !force && st.mtimeMs < Date.now() - days * 86400000) {
+      return reply.send({
+        skipped: true,
+        reason: 'stale',
+        size: st.size,
+        sizeText: sizeText(st.size),
+        mtimeMs: st.mtimeMs,
+        mtimeText: timeText(new Date(st.mtimeMs)),
+      });
+    }
     const keyword = String(request.query.keyword || '').trim();
     if (!keyword) throw new PathError(request.t('logs.keywordRequired'));
     let context = parseInt(request.query.context, 10);
@@ -339,6 +475,8 @@ module.exports = async function logsRoutes(app) {
     const limit = Math.min(Math.max(parseInt(request.query.limit, 10) || 50, 1), 200);
     const start = Math.max(parseInt(request.query.start, 10) || 0, 0);
     const r = await scanGrep(full, { keyword, context, limit, start });
+    r.size = st.size;
+    r.mtimeMs = st.mtimeMs;
     return reply.send(r);
   });
 

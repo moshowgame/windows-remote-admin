@@ -11,7 +11,7 @@
     time: t('http.respTime'),
   };
 %>
-<script type="application/json" id="hc-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="hc-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="httpPage()">
   <div class="page-header d-print-none">

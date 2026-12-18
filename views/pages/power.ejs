@@ -18,7 +18,7 @@
     invalidDelay: t('p.invalidDelay'),
   };
 %>
-<script type="application/json" id="pw-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="pw-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="powerPage()"
      x-effect="document.body.classList.toggle('modal-open', c1Open || c2Open || rcOpen)">

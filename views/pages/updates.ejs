@@ -5,7 +5,7 @@
     filterCount: t('updates.filterCount'),
   };
 %>
-<script type="application/json" id="updates-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="updates-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="updatesPage()">
 

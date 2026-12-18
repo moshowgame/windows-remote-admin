@@ -5,7 +5,7 @@
     rollbackOk: t('deploy.toastRollbackOk'),
   };
 %>
-<script type="application/json" id="deploy-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="deploy-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="deployPage()"
      x-effect="document.body.classList.toggle('modal-open', rollbackOpen)">

@@ -2,7 +2,7 @@
 <% const ro = readonly === true || role === 'readonly'; %>
 <div class="row g-3" x-data="settingsPage()">
   <%# 快速访问初始数据：随片段一起渲染，OOB 刷新后组件重新读取 %>
-  <script type="application/json" id="qa-data"><%- JSON.stringify(quickAccess || []) %></script>
+  <script type="application/json" id="qa-data"><%- jsonForScript(quickAccess || []) %></script>
   <div class="col-lg-7">
     <div class="card">
       <div class="card-header">

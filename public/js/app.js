@@ -74,6 +74,10 @@
     if (!elt) return;
     var scope = elt.tagName === 'FORM' ? elt : (elt.closest ? elt.closest('form') : null);
     var root = scope || elt;
+    // 请求已被上游取消（如只读账号被前端守卫拦截）时不再锁定按钮：
+    // htmx 在事件被 preventDefault 后直接 return，不会触发 htmx:afterRequest，
+    // 下面的清理逻辑也就永远不会执行 → 按钮与 dataset.busy 永久卡死。
+    if (e.defaultPrevented) return;
     if (root.dataset && root.dataset.busy === '1') { e.preventDefault(); return; }
     root.dataset.busy = '1';
     root.querySelectorAll('button[type=submit]').forEach(function (b) { b.disabled = true; });

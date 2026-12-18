@@ -33,7 +33,7 @@
     logs: t('nav.logs'),
   };
 %>
-<script type="application/json" id="files-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="files-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="filesPage()"
      x-effect="document.body.classList.toggle('modal-open', mkdirOpen || renameOpen || delOpen)">

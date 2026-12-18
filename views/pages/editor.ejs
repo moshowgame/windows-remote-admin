@@ -8,7 +8,7 @@
     readonly: typeof readonly !== 'undefined' && readonly,
   };
 %>
-<script type="application/json" id="editor-i18n"><%- JSON.stringify(I18N) %></script>
+<script type="application/json" id="editor-i18n"><%- jsonForScript(I18N) %></script>
 
 <% if (noFile) { %>
   <div class="page-header d-print-none mb-3">

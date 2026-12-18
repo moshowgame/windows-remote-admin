@@ -12,9 +12,34 @@ const rateLimit = require('@fastify/rate-limit');
 const csrfProtection = require('@fastify/csrf-protection');
 const multipart = require('@fastify/multipart');
 
-const { config, ROOT, ensureSessionKey } = require('./config');
+const { config, ROOT, ensureSessionKey, resolveTrustProxy } = require('./config');
+const { jsonForScript } = require('./lib/json');
 const { buildLoggers } = require('./logging');
 const i18n = require('./i18n');
+
+// 访问日志脱敏：只记录 pathname + 白名单 query 参数。
+// 原实现记录完整 URL（含 query string），历史上已把明文口令（password=…）与
+// 一次性 token 写进 logs/access.log；这里改为按白名单保留非敏感参数。
+// 注意：keyword / password / token 等可能含敏感内容，一律不记录。
+const ACCESS_QUERY_ALLOW = new Set([
+  'file', 'part', 'limit', 'offset', 'page', 'scope', 'days', 'context',
+  'store', 'state', 'tab', 'sort', 'order', 'type', 'kind', 'group',
+]);
+
+function accessUrl(rawUrl) {
+  const s = String(rawUrl || '');
+  const q = s.indexOf('?');
+  if (q === -1) return s;
+  const pathname = s.slice(0, q);
+  const keep = [];
+  try {
+    for (const [k, v] of new URLSearchParams(s.slice(q + 1))) {
+      if (!ACCESS_QUERY_ALLOW.has(k)) continue;
+      keep.push(k + '=' + String(v).slice(0, 160));
+    }
+  } catch { /* query 非法时只保留 pathname */ }
+  return keep.length ? pathname + '?' + keep.join('&') : pathname;
+}
 const authenticate = require('./hooks/auth');
 const auditFn = require('./hooks/audit');
 const entitlement = require('./services/entitlement');
@@ -56,7 +81,7 @@ async function buildApp() {
   const app = fastify({
     loggerInstance: loggers.app,
     disableRequestLogging: true, // 关闭默认请求日志（防敏感头泄露），access 流由 onResponse 钩子写
-    trustProxy: true,            // 反代场景下取真实客户端 IP（限流/审计用）
+    trustProxy: resolveTrustProxy(), // 默认只信任本机反代的 X-Forwarded-For（防伪造 IP 绕过限流/审计）
     bodyLimit: 20 * 1024 * 1024, // 编辑器保存 10MB 文本（表单编码会膨胀），留足余量
   });
 
@@ -74,7 +99,7 @@ async function buildApp() {
     const hostname = require('node:os').hostname(); // 侧边栏展示当前管理目标主机
     // 动态页面禁缓存：防止浏览器启发式缓存把旧版本 HTML（含过期文案）当作当前页
     this.header('Cache-Control', 'no-store, max-age=0');
-    return this.view(view, { ...data, csrf, username, role, hostname, t, lang: i18n.detect(this.request) });
+    return this.view(view, { ...data, csrf, username, role, hostname, t, lang: i18n.detect(this.request), jsonForScript });
   });
 
   // 写操作守卫：只读账号访问写路由直接 403（错误处理器统一转为 HTMX toast / 错误页）
@@ -124,7 +149,7 @@ async function buildApp() {
     if (request.raw.url && request.raw.url.startsWith('/static/')) return;
     loggers.access.info({
       method: request.method,
-      url: request.raw.url,
+      url: accessUrl(request.raw.url),
       status: reply.statusCode,
       durationMs: Math.round(reply.elapsedTime),
       username: (request.session && request.session.get('username')) || '-',
@@ -138,7 +163,7 @@ async function buildApp() {
   // i18n：preHandler 阶段统一挂 request.t 并写入 reply.locals（partial 渲染也自动可用）
   app.addHook('preHandler', async (request, reply) => {
     request.t = i18n.of(request);
-    reply.locals = { t: request.t, lang: i18n.detect(request) };
+    reply.locals = { t: request.t, lang: i18n.detect(request), jsonForScript };
   });
 
   // ---- 错误处理 ----
