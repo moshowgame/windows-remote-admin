@@ -140,7 +140,7 @@
           <template x-for="f in favs" :key="f.path">
             <li class="list-group-item d-flex align-items-center px-2 py-1">
               <a href="#" class="flex-grow-1 text-truncate text-decoration-none" :title="f.path" @click.prevent="goPath(f.path)">
-                <i class="ti ti-star-filled text-warning me-1"></i><span x-text="f.name"></span>
+                <i class="ti ti-star text-warning me-1"></i><span x-text="f.name"></span>
               </a>
               <a href="#" class="ms-2 text-secondary" :title="T.removeFav" @click.prevent="removeFav(f.path)"><i class="ti ti-x"></i></a>
             </li>

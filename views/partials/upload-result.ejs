@@ -7,7 +7,7 @@
       <% for (const r of uploaded) { %>
         <li class="<%= r.skipped ? 'text-secondary' : (r.ok ? '' : 'text-danger') %>">
           <% if (r.skipped) { %>
-            <i class="ti ti-minus-circle text-secondary me-1"></i><%= r.name %><span class="text-secondary ms-1">(<%= t('files.skipped') %>)</span>
+            <i class="ti ti-circle-minus text-secondary me-1"></i><%= r.name %><span class="text-secondary ms-1">(<%= t('files.skipped') %>)</span>
           <% } else { %>
           <i class="ti <%= r.ok ? 'ti-circle-check text-success' : 'ti-circle-x text-danger' %> me-1"></i>
           <%= r.name %><%= r.ok ? t('files.uploadSizeWrap').replace('{s}', r.sizeText) : t('files.uploadNoteSep') + r.note %>

@@ -157,7 +157,7 @@
 
       <div class="card mt-3" id="grep-card">
         <div class="card-header">
-          <h3 class="card-title"><i class="ti ti-text-search me-1"></i><%= t('logs.grepTitle') %></h3>
+          <h3 class="card-title"><i class="ti ti-search me-1"></i><%= t('logs.grepTitle') %></h3>
           <span class="text-secondary small ms-2"><%= t('logs.grepHint') %></span>
         </div>
         <div class="card-body">
@@ -186,11 +186,11 @@
             <template x-for="b in blocks" :key="b.id">
               <div class="card card-sm mb-2 grep-block" :id="'grep-block-' + b.id" :class="{ 'grep-pinned': b.pinned }">
                 <div class="card-header py-1 px-2 d-flex align-items-center">
-                  <i class="ti ti-text-search text-secondary me-1"></i>
+                  <i class="ti ti-search text-secondary me-1"></i>
                   <span class="grep-meta small text-secondary text-truncate flex-grow-1" x-text="meta(b)"></span>
                   <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-pin" :title="T.pinTitle"
                           @click="togglePin(b.id)">
-                    <i class="ti" :class="b.pinned ? 'ti-pin-filled text-warning' : 'ti-pin'"></i>
+                    <i class="ti" :class="b.pinned ? 'ti-pin text-warning' : 'ti-pin'"></i>
                   </button>
                   <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-remove" :title="T.remove"
                           @click="removeBlock(b.id)">

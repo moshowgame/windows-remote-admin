@@ -36,7 +36,7 @@
     <div class="d-flex flex-wrap align-items-center gap-2 w-100 mt-2">
       <%# 收藏按钮（图标/文案由 isFav 派生状态驱动） %>
       <button id="btn-fav" type="button" class="btn btn-sm" title="<%= t('files.favCurTitle') %>" @click="toggleFav()">
-        <i :class="isFav ? 'ti ti-star-filled text-warning me-1' : 'ti ti-star me-1'"></i><span x-text="isFav ? T.favorited : T.fav"></span>
+        <i :class="isFav ? 'ti ti-star text-warning me-1' : 'ti ti-star me-1'"></i><span x-text="isFav ? T.favorited : T.fav"></span>
       </button>
       <% if (role !== 'readonly') { %>
       <button type="button" class="btn btn-sm" @click="openMkdir()">
