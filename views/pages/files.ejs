@@ -3,6 +3,16 @@
   // 页面文案以 JSON 注入一次，避免在 JS 字符串里做 HTML 转义/内插
   const I18N = {
     selectedCount: t('files.selectedCount'),
+    selectionSummary: t('files.selectionSummary'),
+    clearSelection: t('files.clearSelection'),
+    filterNoMatch: t('files.filterNoMatch'),
+    clearFilter: t('files.clearFilter'),
+    batchDeleteTitle: t('files.batchDeleteTitle'),
+    batchDeleteSummary: t('files.batchDeleteSummary'),
+    batchDeleteFoldersHint: t('files.batchDeleteFoldersHint'),
+    batchDeleteInputLabel: t('files.batchDeleteInputLabel'),
+    taskCenter: t('files.taskCenter'),
+    taskRunning: t('files.taskRunning'),
     uploading: t('files.uploading'),
     uploadingPct: t('files.uploadingPct'),
     noFavs: t('files.noFavs'),
@@ -26,6 +36,8 @@
     confirmActionMsg: t('files.confirmActionMsg'),
     enterDir: t('files.enterDir'),
     preview: t('files.preview'),
+    previewFailed: t('files.previewFailed'),
+    previewNetError: t('files.previewNetError'),
     download: t('files.download'),
     extract: t('files.extract'),
     compress: t('files.compress'),
@@ -36,7 +48,7 @@
 <script type="application/json" id="files-i18n"><%- jsonForScript(I18N) %></script>
 
 <div x-data="filesPage()"
-     x-effect="document.body.classList.toggle('modal-open', mkdirOpen || renameOpen || delOpen)">
+     x-effect="document.body.classList.toggle('modal-open', mkdirOpen || renameOpen || delOpen || batchDeleteOpen)">
 
   <div class="page-header d-print-none mb-3">
     <div class="row align-items-center g-2">
@@ -64,10 +76,6 @@
            @drop.prevent="dropFiles($event)">
         <%- include('../partials/file-card') %>
       </div>
-      <div class="mt-3" id="task-panel"
-           hx-ext="sse" sse-connect="/files/tasks/stream" sse-swap="task-progress" hx-swap="innerHTML">
-        <div class="text-secondary small px-1"><%= t('files.noTasks') %></div>
-      </div>
     </div>
 
     <div class="col-lg-3">
@@ -79,7 +87,7 @@
           <% for (const qa of quickAccess) { %>
             <li class="list-group-item px-2 py-1">
               <a href="#" class="text-decoration-none d-block text-truncate" title="<%= qa.path %>"
-                 hx-post="/files/browse" hx-vals="<%= JSON.stringify({ path: qa.path }) %>" hx-swap="none">
+                 data-path="<%= qa.path %>" @click.prevent="goPath($el.dataset.path)">
                 <i class="ti ti-folder me-1 text-warning"></i><%= qa.label || qa.path %>
               </a>
             </li>
@@ -187,6 +195,44 @@
     </div>
   </div>
 
+  <%# 批量删除确认（Alpine 自管；包含文件夹时必须输入 DELETE） %>
+  <div class="modal" x-cloak :class="{ show: batchDeleteOpen }" :style="batchDeleteOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="closeBatchDelete()" @click.self="closeBatchDelete()">
+    <div class="modal-dialog modal-dialog-centered" role="dialog" aria-modal="true" aria-labelledby="batch-delete-title">
+      <form class="modal-content" id="batch-delete-form" @submit.prevent="confirmBatchDelete()">
+        <div class="modal-header">
+          <h5 class="modal-title text-danger" id="batch-delete-title"><i class="ti ti-trash me-1"></i><span x-text="T.batchDeleteTitle"></span></h5>
+          <button type="button" class="btn-close" @click="closeBatchDelete()" aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2" x-text="T.batchDeleteSummary.replace('{dirs}', selectedFolderCount).replace('{files}', selectedFileCount)"></p>
+          <ul class="list-unstyled small mb-3" aria-label="<%= t('files.deleteSelected') %>">
+            <template x-for="it in batchDeletePreview" :key="it.path">
+              <li class="d-flex align-items-center gap-1 text-truncate" :title="it.path">
+                <i class="ti flex-shrink-0" :class="it.isDirectory ? 'ti-folder text-warning' : 'ti-file text-secondary'"></i>
+                <span class="text-truncate" x-text="it.name"></span>
+              </li>
+            </template>
+            <li class="text-secondary" x-show="sel.length > batchDeletePreview.length"
+                x-text="T.confirmMore.replace('{n}', sel.length - batchDeletePreview.length)"></li>
+          </ul>
+          <div x-show="deleteNeedsWord">
+            <label class="form-label small text-danger" for="batch-delete-word" x-text="T.batchDeleteFoldersHint"></label>
+            <input id="batch-delete-word" type="text" class="form-control" autocomplete="off" spellcheck="false"
+                   x-model="batchDeleteWord" :aria-label="T.batchDeleteInputLabel">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="closeBatchDelete()"><%= t('common.cancel') %></button>
+          <button type="submit" id="batch-delete-submit" class="btn btn-danger"
+                  :disabled="deleteNeedsWord && batchDeleteWord.trim() !== 'DELETE'">
+            <i class="ti ti-trash me-1"></i><%= t('common.delete') %>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <%# 预览模态（自管控制器：显示/遮罩/ESC 由页面脚本全权管理，不走 Bootstrap data-api；
       打开时 JS 会把它提升为 body 直接子节点，避免 .page 层叠上下文把模态压到遮罩之下） %>
   <div class="modal modal-blur fade" id="preview-modal" tabindex="-1" role="dialog" aria-hidden="true">
@@ -205,32 +251,33 @@
     </div>
   </div>
 
-  <%# 压缩/打包/批量删除确认模态（自管理控制器：显示/遮罩/ESC 全由页面脚本管理，同 preview-modal；
-      打开时提升为 body 直接子节点，避免 .page 层叠上下文埋住模态） %>
-  <div class="modal modal-blur fade" id="confirm-zip-modal" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title"><i class="ti ti-file-zip me-1"></i><span id="confirm-zip-title"></span></h5>
-          <button type="button" class="btn-close" data-confirm-zip-close aria-label="<%= t('common.close') %>"></button>
-        </div>
-        <div class="modal-body">
-          <p class="mb-1" id="confirm-zip-msg"></p>
-          <div class="small text-secondary text-break" id="confirm-zip-items"></div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-confirm-zip-close><%= t('common.cancel') %></button>
-          <button type="button" id="confirm-zip-btn" class="btn btn-primary"><%= t('files.ok') %></button>
-        </div>
+  <%# 固定任务中心：SSE 只更新 #task-panel，容器负责显示/收起和数量角标 %>
+  <div class="wra-task-center" x-data="taskCenter()" x-cloak x-show="total > 0" @keydown.escape="open = false">
+    <div class="wra-task-drawer" id="task-center-drawer" x-show="open" role="region" :aria-label="T.taskCenter">
+      <div class="wra-task-drawer-head">
+        <span class="fw-semibold small"><i class="ti ti-list-check me-1"></i><span x-text="T.taskCenter"></span></span>
+        <button type="button" class="btn-close" @click="open = false" aria-label="<%= t('common.close') %>"></button>
+      </div>
+      <div id="task-panel" hx-ext="sse" sse-connect="/files/tasks/stream"
+           sse-swap="task-progress" hx-swap="innerHTML">
+        <div class="text-secondary small px-1 py-2"><%= t('files.noTasks') %></div>
       </div>
     </div>
+    <button type="button" class="wra-task-toggle" @click="open = !open"
+            :aria-expanded="open" aria-controls="task-center-drawer">
+      <i class="ti ti-list-check"></i>
+      <span x-text="T.taskCenter"></span>
+      <span class="badge bg-blue-lt" x-show="running > 0" x-text="T.taskRunning.replace('{n}', running)"></span>
+      <span class="badge bg-secondary-lt" x-show="running === 0" x-text="total"></span>
+      <i class="ti" :class="open ? 'ti-chevron-down' : 'ti-chevron-up'"></i>
+    </button>
   </div>
 </div>
 
 <script nonce="<%= nonce %>">
   /* 页面脚本分两层：
-     1) IIFE：预览模态 / 压缩打包批量删除确认模态 / 行内操作（沿用既有自管控制器）+ 批量入口桥接
-     2) Alpine 组件：多选 / 全选 / 收藏 / 过滤 / 上传与拖拽 / 路径跳转 / 三个表单模态的状态 */
+     1) IIFE：预览模态 / 行内操作 / 批量入口桥接
+     2) Alpine 组件：多选 / 全选 / 收藏 / 过滤 / 上传与拖拽 / 路径跳转 / 表单模态 / 任务中心 */
   (function () {
     'use strict';
     // 文案：统一从 JSON 块读取（i18n 不内插进 JS 字符串字面量）
@@ -329,80 +376,6 @@
       }
     });
 
-    // ---- 压缩/打包/批量删除确认模态（自管理模式，同 preview-modal：提升 body、手动遮罩/ESC/关闭） ----
-    // 所有压缩/打包/批量删除入口（工具栏批量按钮、行菜单单文件压缩/解压/删除）先经此确认，禁止直接触发
-    var confirmModal = $('confirm-zip-modal');
-    var confirmBackdrop = null;
-    var confirmPrevFocus = null;
-    var confirmAction = null;
-
-    // 提升到 body 层级，摆脱祖先层叠上下文（幂等）
-    if (confirmModal && confirmModal.parentElement !== document.body) {
-      document.body.appendChild(confirmModal);
-    }
-
-    // 条目摘要：显示前 5 个文件名，超出部分折叠为"等 {n} 项"
-    function summarizePaths(paths) {
-      var names = paths.slice(0, 5).map(baseName).join(', ');
-      if (paths.length > 5) names += T.confirmMore.replace('{n}', paths.length - 5);
-      return names;
-    }
-
-    function openZipConfirm(title, msg, itemsText, onOk) {
-      if (!confirmModal || confirmModal.classList.contains('show')) return;
-      $('confirm-zip-title').textContent = title;
-      $('confirm-zip-msg').textContent = msg;
-      $('confirm-zip-items').textContent = itemsText;
-      confirmAction = onOk;
-      confirmPrevFocus = document.activeElement;
-      confirmBackdrop = document.createElement('div');
-      confirmBackdrop.className = 'modal-backdrop fade show';
-      document.body.appendChild(confirmBackdrop);
-      confirmModal.style.display = 'block';
-      confirmModal.removeAttribute('aria-hidden');
-      confirmModal.setAttribute('aria-modal', 'true');
-      document.body.classList.add('modal-open');
-      document.body.style.overflow = 'hidden';
-      void confirmModal.offsetHeight; // 强制 reflow，让 .show 过渡生效
-      confirmModal.classList.add('show');
-      $('confirm-zip-btn').focus();
-    }
-
-    function closeZipConfirm() {
-      if (!confirmModal || !confirmModal.classList.contains('show')) return;
-      confirmModal.classList.remove('show');
-      confirmAction = null;
-      setTimeout(function () {
-        confirmModal.style.display = 'none';
-        confirmModal.setAttribute('aria-hidden', 'true');
-        confirmModal.removeAttribute('aria-modal');
-        if (confirmBackdrop) { confirmBackdrop.remove(); confirmBackdrop = null; }
-        document.body.classList.remove('modal-open');
-        document.body.style.overflow = '';
-        if (confirmPrevFocus && confirmPrevFocus.focus) confirmPrevFocus.focus();
-        confirmPrevFocus = null;
-      }, 200);
-    }
-
-    // 确认按钮：关闭模态后执行动作（模态不随 OOB 刷新重建，绑定一次即可）
-    $('confirm-zip-btn').addEventListener('click', function () {
-      var fn = confirmAction;
-      closeZipConfirm();
-      if (fn) fn();
-    });
-    // ESC / 关闭按钮 / 点击暗区取消
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && confirmModal.classList.contains('show')) {
-        e.preventDefault();
-        closeZipConfirm();
-      }
-    });
-    confirmModal.addEventListener('click', function (e) {
-      if (e.target === confirmModal || (e.target.closest && e.target.closest('[data-confirm-zip-close]'))) {
-        closeZipConfirm();
-      }
-    });
-
     // ---- 服务端交互统一走 HTMX ----
 
     // 提交压缩请求（服务端返回任务卡 OOB 刷入任务面板）
@@ -415,11 +388,12 @@
       });
     }
 
-    // 批量删除：逐项调用 /files/delete（目录项自动带 confirmName），每项成功后 OOB 刷新列表
+    // 批量删除：逐项调用 /files/delete（目录项带 confirmName），每项成功后 OOB 刷新列表
     function deletePaths(paths) {
+      if (!Array.isArray(paths) || !paths.length || READONLY) return Promise.resolve();
       var headers = bodyHeaders();
       var sort = val('cur-sort'), order = val('cur-order');
-      paths.reduce(function (pr, p) {
+      return paths.reduce(function (pr, p) {
         return pr.then(function () {
           return htmx.ajax('POST', '/files/delete', {
             values: { path: p, confirmName: baseName(p), sort: sort, order: order },
@@ -431,11 +405,14 @@
       }, Promise.resolve());
     }
 
-    // 行内操作：全部先经确认框（复用自管确认模态），确认后执行
-    // 说明：原先用行内下拉菜单，菜单在表格内定位易漂移；改为按钮直列 + 统一确认
+    // 行内操作：只有会改变数据的动作才需要专门确认（删除走 Alpine 对话框）；浏览、下载、编辑、搜索日志等直接执行
+    // 说明：原先用行内下拉菜单，菜单在表格内定位易漂移，因此仍保留直列按钮
     var ROW_ACTIONS = {
       browse: function (p) {
-        htmx.ajax('POST', '/files/browse', { values: { path: p }, headers: bodyHeaders(), target: 'body', swap: 'none' });
+        htmx.ajax('POST', '/files/browse', {
+          values: { path: p, sort: val('cur-sort'), order: val('cur-order') },
+          headers: bodyHeaders(), target: 'body', swap: 'none',
+        });
       },
       preview: function (p) {
         htmx.ajax('GET', '/files/preview', { values: { path: p }, headers: bodyHeaders(), target: '#preview-body', swap: 'innerHTML' });
@@ -448,12 +425,6 @@
       edit: function (p) { window.location.href = '/editor?path=' + encodeURIComponent(p); },
       logs: function (p) { window.location.href = '/logs?file=' + encodeURIComponent(p); },
     };
-    var ROW_ACTION_LABEL = {
-      browse: T.enterDir, preview: T.preview, download: T.download,
-      extract: T.extract, compress: T.compress, edit: T.edit, logs: T.logs,
-    };
-    // 只读动作直接执行，不弹确认：进入目录、预览
-    var NO_CONFIRM = { browse: true, preview: true };
     document.addEventListener('click', function (e) {
       var btn = e.target.closest && e.target.closest('[data-file-action]');
       if (!btn) return;
@@ -462,36 +433,22 @@
       var p = btn.dataset.path;
       var run = ROW_ACTIONS[act];
       if (!run || !p) return;
-      if (NO_CONFIRM[act]) { run(p); return; }
-      openZipConfirm(ROW_ACTION_LABEL[act] || act, T.confirmActionMsg, baseName(p), function () { run(p); });
+      run(p);
     });
 
     // ---- 批量工具栏入口（Alpine 组件调用；选中集合由组件传入） ----
     window.WRAFilesUI = {
-      // 打包下载：确认后整页跳转（GET 免 CSRF，同步流式 zip）
-      askZipDl: function (paths) {
+      // 打包下载：GET 免 CSRF，同步流式 zip；属于安全操作，无需确认
+      downloadZip: function (paths) {
         if (!Array.isArray(paths) || !paths.length) return;
-        openZipConfirm(T.zipDlConfirmTitle,
-          T.zipDlConfirmMsg.replace('{n}', paths.length),
-          summarizePaths(paths),
-          function () {
-            window.location.href = '/files/download-zip?paths=' + encodeURIComponent(paths.join('|'));
-          });
+        window.location.href = '/files/download-zip?paths=' + encodeURIComponent(paths.join('|'));
       },
-      askCompress: function (paths) {
+      // 压缩是后台任务，提交后由任务中心给出进度，不再弹通用确认框
+      compress: function (paths) {
         if (!Array.isArray(paths) || !paths.length || READONLY) return;
-        openZipConfirm(T.compressConfirmTitle,
-          T.compressConfirmMsg.replace('{n}', paths.length),
-          summarizePaths(paths),
-          function () { submitCompress(paths); });
+        submitCompress(paths);
       },
-      askDelete: function (paths) {
-        if (!Array.isArray(paths) || !paths.length || READONLY) return;
-        openZipConfirm(T.deleteSelTitle,
-          T.deleteSelMsg.replace('{n}', paths.length),
-          summarizePaths(paths),
-          function () { deletePaths(paths); });
-      },
+      deletePaths: deletePaths,
     };
 
     // 成功：htmx 把内容 swap 进 #preview-body 后，才打开模态（失败路径不会触发，模态根本不出现）
@@ -565,9 +522,9 @@
         isReadonly: document.body.dataset.role === 'readonly',
 
         // 当前浏览上下文（#file-main OOB 刷新后从 DOM 同步）
-        curDir: '', curSort: '', curOrder: '', curNames: [],
+        curDir: '', curSort: '', curOrder: '', curNames: [], curItems: [],
 
-        // 多选（跨目录保留，复选框 x-model 数组绑定）
+        // 多选只属于当前目录：切换目录时清空，同目录刷新时剔除已不存在的路径
         sel: [],
 
         // 收藏（localStorage）
@@ -583,8 +540,9 @@
         // 拖拽高亮
         dropHover: false, dropDepth: 0,
 
-        // 三个表单模态
+        // 表单模态
         mkdirOpen: false, renameOpen: false, delOpen: false,
+        batchDeleteOpen: false, batchDeleteWord: '',
         mkdirName: '',
         renamePath: '', renameName: '', renameOld: '',
         delPath: '', delName: '', delIsDir: false, delConfirmName: '',
@@ -594,13 +552,38 @@
           var cur = String(this.curDir || '').toLowerCase();
           return !!cur && this.favs.some(function (p) { return p.path.toLowerCase() === cur; });
         },
+        get visibleItems() {
+          var kw = String(this.filter || '').trim().toLowerCase();
+          if (!kw) return this.curItems;
+          return this.curItems.filter(function (it) {
+            return (it.name + ' ' + it.sizeText + ' ' + it.mtimeText).toLowerCase().indexOf(kw) !== -1;
+          });
+        },
+        get visibleNames() {
+          return this.visibleItems.map(function (it) { return it.path; });
+        },
         get allSelected() {
           var sel = this.sel;
-          return this.curNames.length > 0 && this.curNames.every(function (p) { return sel.indexOf(p) !== -1; });
+          var names = this.visibleNames;
+          return names.length > 0 && names.every(function (p) { return sel.indexOf(p) !== -1; });
         },
         get someSelected() {
           var sel = this.sel;
-          return !this.allSelected && this.curNames.some(function (p) { return sel.indexOf(p) !== -1; });
+          return !this.allSelected && this.visibleNames.some(function (p) { return sel.indexOf(p) !== -1; });
+        },
+        get selectedFolderCount() {
+          var sel = this.sel;
+          return this.curItems.filter(function (it) { return it.isDirectory && sel.indexOf(it.path) !== -1; }).length;
+        },
+        get selectedFileCount() {
+          return Math.max(0, this.sel.length - this.selectedFolderCount);
+        },
+        get deleteNeedsWord() {
+          return this.selectedFolderCount > 0;
+        },
+        get batchDeletePreview() {
+          var sel = this.sel;
+          return this.curItems.filter(function (it) { return sel.indexOf(it.path) !== -1; }).slice(0, 5);
         },
 
         init: function () {
@@ -620,8 +603,31 @@
           // OOB 刷新后：同步当前目录/排序/条目名（供收藏图标、全选等派生状态）
           document.body.addEventListener('htmx:oobAfterSwap', function (e) {
             if (e.detail && e.detail.target && e.detail.target.id === 'file-main') {
-              self.syncBrowseCtx();
-              self.rememberLastDir();
+              // 等 Alpine 初始化新换入的 DOM 后再同步选择集合，避免被替换区域的 x-show 错过首次依赖更新
+              self.$nextTick(function () {
+                self.syncBrowseCtx();
+                self.rememberLastDir();
+              });
+            }
+          });
+
+          // 浏览目录：局部 loading 状态；失败时把路径输入框恢复为仍然有效的当前目录
+          document.body.addEventListener('htmx:beforeRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) ||
+              (e.detail && e.detail.requestConfig && e.detail.requestConfig.path) || '';
+            if (path !== '/files/browse') return;
+            var main = document.getElementById('file-main');
+            if (main) { main.classList.add('wra-loading'); main.setAttribute('aria-busy', 'true'); }
+          });
+          document.body.addEventListener('htmx:afterRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) ||
+              (e.detail && e.detail.requestConfig && e.detail.requestConfig.path) || '';
+            if (path !== '/files/browse') return;
+            var main = document.getElementById('file-main');
+            if (main) { main.classList.remove('wra-loading'); main.removeAttribute('aria-busy'); }
+            if (!(e.detail && e.detail.successful)) {
+              var input = document.getElementById('current-path');
+              if (input && self.curDir) input.value = self.curDir;
             }
           });
 
@@ -662,14 +668,24 @@
 
         // ---- 浏览上下文同步 ----
         syncBrowseCtx: function () {
+          var prevDir = this.curDir;
           var p = document.getElementById('current-path');
           this.curDir = p ? p.value.trim() : '';
           var s = document.getElementById('cur-sort'), o = document.getElementById('cur-order');
           this.curSort = s ? s.value : '';
           this.curOrder = o ? o.value : '';
           var sa = document.getElementById('file-sel-all');
-          try { this.curNames = sa ? JSON.parse(sa.dataset.names || '[]') : []; }
-          catch (err) { this.curNames = []; }
+          var items = [];
+          try { items = sa ? JSON.parse(sa.dataset.items || '[]') : []; } catch (err) { items = []; }
+          this.curItems = items;
+          this.curNames = items.map(function (it) { return it.path; });
+          // 选中项只属于当前目录：切目录立即清空；同目录刷新只保留仍然存在的路径
+          if (prevDir && prevDir !== this.curDir) {
+            this.sel = [];
+          } else if (this.sel.length) {
+            var names = this.curNames;
+            this.sel = this.sel.filter(function (path) { return names.indexOf(path) !== -1; });
+          }
         },
         // 记住最后一次浏览目录：编辑器页「返回文件管理」按钮跳回这里（localStorage 持久化，跨页面）
         rememberLastDir: function () {
@@ -681,17 +697,56 @@
         goPath: function (p) {
           p = String(p || '').trim();
           if (!p) return;
-          htmx.ajax('POST', '/files/browse', { values: { path: p }, target: 'body', swap: 'none' });
+          htmx.ajax('POST', '/files/browse', {
+            values: { path: p, sort: this.curSort, order: this.curOrder },
+            target: 'body', swap: 'none',
+          });
         },
 
-        // ---- 全选 / 取消全选（增量语义：跨目录已选保留） ----
-        toggleAll: function (on, names) {
+        // ---- 全选 / 取消全选（只增删当前可见的、经过滤的条目） ----
+        toggleAll: function (on) {
+          var names = this.visibleNames;
           if (on) {
             var sel = this.sel;
             this.sel = sel.concat(names.filter(function (p) { return sel.indexOf(p) === -1; }));
           } else {
             this.sel = this.sel.filter(function (p) { return names.indexOf(p) === -1; });
           }
+        },
+
+        // ---- 批量操作 ----
+        compressSelected: function () {
+          if (!this.sel.length || this.isReadonly) return;
+          WRAFilesUI.compress(this.sel.slice());
+        },
+        downloadSelectedZip: function () {
+          if (!this.sel.length) return;
+          WRAFilesUI.downloadZip(this.sel.slice());
+        },
+        openBatchDelete: function () {
+          if (!this.sel.length || this.isReadonly) return;
+          this.batchDeleteWord = '';
+          this.batchDeleteOpen = true;
+          var self = this;
+          this.$nextTick(function () {
+            var input = document.getElementById('batch-delete-word');
+            if (input && self.deleteNeedsWord) input.focus();
+            else {
+              var btn = document.getElementById('batch-delete-submit');
+              if (btn) btn.focus();
+            }
+          });
+        },
+        closeBatchDelete: function () {
+          this.batchDeleteOpen = false;
+          this.batchDeleteWord = '';
+        },
+        confirmBatchDelete: function () {
+          if (!this.sel.length || this.isReadonly) { this.closeBatchDelete(); return; }
+          if (this.deleteNeedsWord && this.batchDeleteWord.trim() !== 'DELETE') return;
+          var paths = this.sel.slice();
+          this.closeBatchDelete();
+          WRAFilesUI.deletePaths(paths);
         },
 
         // ---- 收藏（localStorage） ----
@@ -719,14 +774,6 @@
         removeFav: function (path) {
           this.favs = this.favs.filter(function (p) { return p.path !== path; });
           this.saveFavs();
-        },
-
-        // ---- 即时过滤（按行文本包含匹配；隐藏不匹配行） ----
-        applyRowFilter: function () {
-          var kw = String(this.filter || '').trim().toLowerCase();
-          document.querySelectorAll('#file-body tr').forEach(function (tr) {
-            tr.style.display = (!kw || tr.textContent.toLowerCase().indexOf(kw) > -1) ? '' : 'none';
-          });
         },
 
         // ---- 上传（选择文件 / 拖拽 / 粘贴共用一条管道：进度 / 服务端校验 / 结果区） ----
@@ -796,6 +843,43 @@
           this.delIsDir = !!isDir;
           this.delConfirmName = '';
           this.delOpen = true;
+        },
+      };
+    });
+
+    // 固定任务中心：统计 #task-panel 中的任务卡数量，新任务开始时自动展开
+    Alpine.data('taskCenter', function () {
+      return {
+        T: T,
+        total: 0,
+        running: 0,
+        open: false,
+        init: function () {
+          var self = this;
+          function sync(autoOpen) {
+            var panel = document.getElementById('task-panel');
+            if (!panel) return;
+            var prevTotal = self.total;
+            var prevRunning = self.running;
+            self.total = panel.querySelectorAll('[data-task-id]').length;
+            self.running = panel.querySelectorAll('[data-task-status="pending"], [data-task-status="running"]').length;
+            if (!self.total) { self.open = false; return; }
+            if (autoOpen && ((prevTotal === 0 && self.total > 0) || self.running > prevRunning)) self.open = true;
+          }
+          this.$el.addEventListener('htmx:afterSwap', function (e) {
+            var detail = e.detail || {};
+            // SSE 扩展的 afterSwap 只有 elt=#task-panel，detail.target 为空
+            var node = detail.target || detail.elt;
+            if (node && node.id === 'task-panel') sync(true);
+          });
+          this.$el.addEventListener('htmx:oobAfterSwap', function (e) {
+            var target = e.detail && e.detail.target;
+            if (target && target.id === 'task-panel') sync(true);
+          });
+          this.$nextTick(function () {
+            sync(false);
+            if (self.running > 0) self.open = true;
+          });
         },
       };
     });

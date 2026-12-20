@@ -20,6 +20,20 @@
     grepAuto: t('logs.grepAuto'),
     grepAutoTitle: t('logs.grepAutoTitle'),
     grepTruncated: t('logs.grepTruncated'),
+    grepPaused: t('logs.grepPaused'),
+    grepStopping: t('logs.grepStopping'),
+    grepLimit: t('logs.grepLimit'),
+    grepErrorState: t('logs.grepErrorState'),
+    grepRetry: t('logs.grepRetry'),
+    grepLimitNotice: t('logs.grepLimitNotice'),
+    following: t('logs.following'),
+    followPaused: t('logs.followPaused'),
+    pauseFollow: t('logs.pauseFollow'),
+    resumeFollow: t('logs.resumeFollow'),
+    newLines: t('logs.newLines'),
+    connectionLive: t('logs.connectionLive'),
+    connectionConnecting: t('logs.connectionConnecting'),
+    connectionReconnecting: t('logs.connectionReconnecting'),
     keyword: keyword,
   };
 %>
@@ -42,8 +56,7 @@
           <h3 class="card-title"><i class="ti ti-filter me-1"></i><%= t('logs.filesCard') %></h3>
         </div>
         <div class="card-body pb-2">
-          <form hx-get="/logs/files" hx-target="#log-file-list" hx-swap="innerHTML" class="mb-2">
-            <input type="hidden" name="keyword" value="<%= keyword %>">
+          <form id="log-scan-form" hx-get="/logs/files" hx-target="#log-file-list" hx-swap="innerHTML" class="mb-2">
             <div class="mb-2">
               <label class="form-label small mb-1"><%= t('logs.scanDir') %></label>
               <input name="dir" class="form-control form-control-sm font-monospace" value="<%= dir %>" spellcheck="false" autocomplete="off">
@@ -76,6 +89,8 @@
     </div>
 
     <div class="col-lg-8 order-lg-1">
+      <%# 内容请求的统一 source：hx-sync=replace 让快速切换文件/刷新时只保留最后一次请求 %>
+      <div id="logs-content-source" hx-sync="this:replace" class="d-none"></div>
       <div id="log-content-region">
         <%- include('../partials/log-content') %>
       </div>
@@ -127,17 +142,17 @@
                     <i class="ti ti-x"></i>
                   </button>
                   <button type="button" class="btn btn-sm btn-ghost-secondary px-1 grep-stop"
-                          x-show="b.busy && b.auto && !b.skipped" :title="T.grepStopTitle"
+                          x-show="b.status === 'scanning' && b.busy && b.auto && !b.skipped" :title="T.grepStopTitle"
                           @click="stopAuto(b.id)">
                     <i class="ti ti-player-stop"></i>
                   </button>
                   <button type="button" class="btn btn-sm btn-ghost-secondary m-1 grep-more"
-                          x-show="b.hasMore && !b.busy && !b.done && !b.auto && !b.skipped" @click="scan(b.id)">
-                    <i class="ti ti-player-play me-1"></i><%= t('logs.continueScan') %>
+                          x-show="canContinue(b)" @click="scan(b.id)">
+                    <i class="ti ti-player-play me-1"></i><span x-text="b.status === 'error' ? T.grepRetry : T.continueScan"></span>
                   </button>
                   <button type="button" class="btn btn-sm btn-ghost-secondary m-1 grep-auto"
-                          x-show="b.hasMore && !b.busy && !b.done && !b.auto && !b.skipped" :title="T.grepAutoTitle"
-                          @click="b.auto = true; scan(b.id)">
+                          x-show="canContinue(b)" :title="T.grepAutoTitle"
+                          @click="resumeAuto(b.id)">
                     <i class="ti ti-player-track-next me-1"></i><%= t('logs.grepAuto') %>
                   </button>
                 </div>
@@ -178,6 +193,9 @@
                       <div class="text-warning small px-2 py-1" x-show="b.truncated">
                         <i class="ti ti-alert-triangle me-1"></i><span x-text="T.grepTruncated.replace('{n}', b.total)"></span>
                       </div>
+                      <div class="text-warning small px-2 py-1" x-show="b.status === 'limit'">
+                        <i class="ti ti-alert-triangle me-1"></i><span x-text="T.grepLimitNotice.replace('{n}', b.total)"></span>
+                      </div>
                       <div class="text-danger small p-2" x-show="b.err" x-text="b.err"></div>
                     </div>
                   </div>
@@ -206,6 +224,16 @@
         // 关键词高亮（回车/失焦后按当前文件重新拉取内容，含高亮与 SSE 重挂载）
         keyword: i18n.keyword,
 
+        // 当前选中文件与实时跟随状态（唯一的选中态来源）
+        selectedFile: '',
+        follow: true,
+        newLines: 0,
+        connection: 'connecting',
+        _hadSseError: false,
+        _tailObserver: null,
+        _historyKeep: null,
+        _contentPending: 0,
+
         // Grep 搜索表单
         gKeyword: '',
         gContext: 5,
@@ -218,6 +246,9 @@
 
         init: function () {
           var self = this;
+          var card = document.getElementById('log-card');
+          this.selectedFile = card ? (card.dataset.file || '') : '';
+
           // grep 响应（JSON）统一在 afterRequest 里按请求路径匹配回对应结果块
           this.$el.addEventListener('htmx:afterRequest', function (e) {
             var detail = e.detail || {};
@@ -234,21 +265,212 @@
               (detail.requestConfig && detail.requestConfig.path) || '';
             if (path.indexOf('/logs/grep') === 0) detail.wraHandled = true;
           });
+
+          // 内容区（首次/切换文件/刷新关键词/历史分页）与 SSE 状态
+          this.$el.addEventListener('htmx:afterSwap', function (e) {
+            self.onAfterSwap((e.detail || {}));
+          });
+          this.$el.addEventListener('scroll', function (e) {
+            if (e.target && e.target.id === 'log-tail-box') self.onTailScroll(e.target);
+          }, true);
+          this.$el.addEventListener('click', function (e) {
+            if (e.target.closest && e.target.closest('#log-history-btn')) self.rememberHistoryAnchor();
+          }, true);
+          this.$el.addEventListener('htmx:sseOpen', function (e) {
+            if (e.target && e.target.id === 'log-tail-box') self.onSseOpen();
+          });
+          this.$el.addEventListener('htmx:sseError', function (e) {
+            if (e.target && e.target.id === 'log-tail-box') self.onSseError();
+          });
+
+          this.$nextTick(function () {
+            self.attachTailObserver();
+            self.scrollToBottom();
+            if (self.selectedFile) self.syncUrl();
+            // 若首次 sseOpen 事件早于指令初始化，稍后按 EventSource 状态补一次同步
+            setTimeout(function () {
+              var box = self.tailBox();
+              if (self.connection !== 'connecting' || !box || !window.htmx || !htmx.getInternalData) return;
+              try {
+                var data = htmx.getInternalData(box);
+                if (data && data.sseEventSource && data.sseEventSource.readyState === 1) self.connection = 'live';
+              } catch (err) { /* 忽略 */ }
+            }, 800);
+          });
         },
 
         // ---- 内容区刷新 ----
         currentFile: function () {
+          if (this.selectedFile) return this.selectedFile;
           var card = document.getElementById('log-card');
           return card ? (card.dataset.file || '') : '';
+        },
+        tailBox: function () {
+          return document.getElementById('log-tail-box');
+        },
+        updateContentLoading: function () {
+          var region = document.getElementById('log-content-region');
+          if (!region) return;
+          var busy = this._contentPending > 0;
+          region.classList.toggle('wra-loading', busy);
+          if (busy) region.setAttribute('aria-busy', 'true');
+          else region.removeAttribute('aria-busy');
+        },
+        requestContent: function (file) {
+          var self = this;
+          this._contentPending++;
+          this.updateContentLoading();
+          var req;
+          try {
+            req = htmx.ajax('GET', '/logs/content', {
+              source: '#logs-content-source',
+              values: { file: file, keyword: this.keyword },
+              target: '#log-content-region',
+              swap: 'innerHTML',
+            });
+          } catch (err) {
+            req = Promise.reject(err);
+          }
+          return req.then(function () {
+            var card = document.getElementById('log-card');
+            var ok = !!(card && card.dataset.file === file);
+            if (ok) self.syncUrl();
+            return ok;
+          }, function () { return false; }).then(function (ok) {
+            self._contentPending = Math.max(0, self._contentPending - 1);
+            self.updateContentLoading();
+            return ok;
+          });
+        },
+        selectFile: function (path) {
+          if (!path) return;
+          if (path === this.selectedFile) {
+            var cur = document.getElementById('log-card');
+            if (cur && cur.dataset.file === path) return;
+          }
+          var prev = this.selectedFile;
+          var self = this;
+          this.selectedFile = path;
+          this.follow = true;
+          this.newLines = 0;
+          this.requestContent(path).then(function (ok) {
+            if (!ok && self.selectedFile === path) self.selectedFile = prev;
+          });
+        },
+        onFileListLoaded: function (el) {
+          var path = el && el.dataset ? el.dataset.autopickFile : '';
+          if (path) this.selectFile(path);
         },
         refreshContent: function () {
           var file = this.currentFile();
           if (!file) return;
-          htmx.ajax('GET', '/logs/content', {
-            values: { file: file, keyword: this.keyword },
-            target: '#log-content-region',
-            swap: 'innerHTML',
-          }).catch(function () { /* 失败提示由全局兜底 */ });
+          this.follow = true;
+          this.newLines = 0;
+          this.requestContent(file);
+        },
+        syncUrl: function () {
+          try {
+            var url = new URL(window.location.href);
+            if (this.selectedFile) url.searchParams.set('file', this.selectedFile);
+            else url.searchParams.delete('file');
+            if (String(this.keyword || '').trim()) url.searchParams.set('keyword', this.keyword);
+            else url.searchParams.delete('keyword');
+            window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+          } catch (err) { /* 忽略 */ }
+        },
+        syncScopeUrl: function () {
+          try {
+            var form = document.getElementById('log-scan-form');
+            if (!form) return;
+            var url = new URL(window.location.href);
+            ['dir', 'pattern', 'days'].forEach(function (name) {
+              var input = form.querySelector('[name="' + name + '"]');
+              if (input && String(input.value).trim()) url.searchParams.set(name, input.value.trim());
+            });
+            window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+          } catch (err) { /* 忽略 */ }
+        },
+
+        // ---- 实时跟随 / SSE 连接状态 ----
+        scrollToBottom: function () {
+          var box = this.tailBox();
+          if (box) box.scrollTop = box.scrollHeight;
+        },
+        jumpToBottom: function () {
+          this.follow = true;
+          this.newLines = 0;
+          this.scrollToBottom();
+        },
+        toggleFollow: function () {
+          if (this.follow) { this.follow = false; return; }
+          this.jumpToBottom();
+        },
+        onTailScroll: function (box) {
+          var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= 32;
+          if (nearBottom) {
+            this.follow = true;
+            this.newLines = 0;
+          } else if (this.follow) {
+            this.follow = false;
+          }
+        },
+        attachTailObserver: function () {
+          if (this._tailObserver) { this._tailObserver.disconnect(); this._tailObserver = null; }
+          var box = this.tailBox();
+          if (!box || !window.MutationObserver) return;
+          var self = this;
+          this._tailObserver = new MutationObserver(function (mutations) {
+            var added = 0;
+            mutations.forEach(function (m) {
+              m.addedNodes.forEach(function (n) {
+                if (!n || n.nodeType !== 1) return;
+                added += n.classList.contains('log-line') ? 1 : n.querySelectorAll('.log-line').length;
+              });
+            });
+            if (!added) return;
+            if (self.follow) box.scrollTop = box.scrollHeight;
+            else self.newLines += added;
+          });
+          this._tailObserver.observe(box, { childList: true });
+        },
+        rememberHistoryAnchor: function () {
+          var box = this.tailBox();
+          if (box) this._historyKeep = { height: box.scrollHeight, top: box.scrollTop };
+        },
+        onAfterSwap: function (detail) {
+          var target = detail.target;
+          if (!target) return;
+          if (target.id === 'log-content-region') {
+            var card = document.getElementById('log-card');
+            if (card && card.dataset.file) this.selectedFile = card.dataset.file;
+            this.follow = true;
+            this.newLines = 0;
+            this.connection = 'connecting';
+            this._hadSseError = false;
+            this.attachTailObserver();
+            this.scrollToBottom();
+            this.syncUrl();
+          } else if (target.id === 'log-history-anchor') {
+            var box = this.tailBox();
+            if (box && this._historyKeep) {
+              box.scrollTop = box.scrollHeight - this._historyKeep.height + this._historyKeep.top;
+            }
+            this._historyKeep = null;
+          } else if (target.id === 'log-file-list') {
+            this.syncScopeUrl();
+          }
+        },
+        onSseOpen: function () {
+          this.connection = 'live';
+          if (this._hadSseError) {
+            this._hadSseError = false;
+            // 断线期间可能漏掉日志：重连成功后重新拉取尾部补齐
+            this.refreshContent();
+          }
+        },
+        onSseError: function () {
+          this.connection = 'reconnecting';
+          this._hadSseError = true;
         },
 
         // ---- Grep 搜索 ----
@@ -263,6 +485,8 @@
           var context = Math.max(0, Math.min(parseInt(this.gContext, 10) || 5, 20));
           var b = {
             id: 'g' + (++this.seq),
+            filePath: file,                       // 每个结果块绑定自己的文件，续扫不再读取“当前文件”
+            fileName: file.split(/[\\/]/).pop() || file,
             keyword: keyword,
             context: context,
             start: 0,
@@ -277,6 +501,8 @@
             err: '',
             pendingPath: '',
             auto: true,      // 自动续扫：命中继续按钮后无需手动逐批点击
+            status: 'scanning', // scanning | stopping | paused | limit | error | done | stale
+            maxTotal: 5000,  // 自动续扫的命中总数上限（达到后暂停并给出继续入口）
             force: false,    // 绕过 Recent(days) 超龄门槛
             skipped: false,  // 文件超出时间窗被快速拒绝
             truncated: false, // 命中过多仅展示部分（服务端输出预算）
@@ -308,12 +534,14 @@
           var i = this.blockIndex(id);
           if (i < 0) return;
           var b = this.blocks[i];
-          if (b.busy || b.skipped) return;
+          if (b.busy || b.skipped || !b.filePath) return;
           b.busy = true;
+          b.status = 'scanning';
+          b.err = '';
           // days 取 Recent(days) 输入框当前值：服务端据此对超龄文件快速拒绝（不读任何字节）
           var daysEl = document.getElementById('log-days');
           var days = daysEl ? (parseInt(daysEl.value, 10) || 0) : 0;
-          var path = '/logs/grep?file=' + encodeURIComponent(this.currentFile()) +
+          var path = '/logs/grep?file=' + encodeURIComponent(b.filePath) +
             '&keyword=' + encodeURIComponent(b.keyword) +
             '&context=' + b.context + '&limit=' + this.gLimit + '&start=' + b.start +
             '&days=' + days + '&force=' + (b.force ? '1' : '0');
@@ -329,6 +557,20 @@
           var b = this.blocks[this.blockIndex(id)];
           if (!b) return;
           b.auto = false; // 在途请求返回后不再续扫；可点「继续」恢复手动模式
+          b.status = b.busy ? 'stopping' : 'paused';
+        },
+        canContinue: function (b) {
+          if (!b || b.busy || b.skipped) return false;
+          if (b.status === 'error') return true;
+          return (b.status === 'paused' || b.status === 'limit') && !!b.hasMore;
+        },
+        resumeAuto: function (id) {
+          var b = this.blocks[this.blockIndex(id)];
+          if (!b) return;
+          // 达到上限后由用户显式恢复自动扫描：再放行 5000 条预算
+          if (b.total >= b.maxTotal) b.maxTotal = b.total + 5000;
+          b.auto = true;
+          this.scan(id);
         },
         onGrep: function (i, detail) {
           var self = this;
@@ -343,6 +585,8 @@
               // 超龄快速拒绝：展示提示 + 「仍要扫描」逃生口，不读任何字节
               if (data.skipped) {
                 b.skipped = true;
+                b.status = 'stale';
+                b.auto = false;
                 b.size = data.size || 0;
                 b.mtimeText = data.mtimeText || '';
                 b.busy = false;
@@ -358,15 +602,28 @@
               b.hasMore = !!data.hasMore;
               b.done = !!data.endReached;
               b.endReached = !!data.endReached;
-              // 自动续扫：还有剩余 && 未达匹配上限 && 用户未点停止 → 立即发起下一批
-              if (!b.err && b.hasMore && !b.done && b.auto && b.total < 5000) {
+              // 明确状态机：完成 / 达到结果上限 / 用户暂停 / 自动续扫
+              if (b.done || !b.hasMore) {
+                b.status = 'done';
+                b.auto = false;
+              } else if (b.total >= b.maxTotal) {
+                b.status = 'limit';
+                b.auto = false;
+              } else if (b.auto) {
+                b.status = 'scanning';
                 setTimeout(function () { self.scan(b.id); }, 0);
+              } else {
+                b.status = 'paused';
               }
             } catch (err) {
               b.err = this.T.grepFailed.replace('{n}', err.message);
+              b.status = 'error';
+              b.auto = false;
             }
           } else {
             b.err = this.T.grepFailed.replace('{n}', 'HTTP ' + xhr.status);
+            b.status = 'error';
+            b.auto = false;
           }
         },
         // 进度百分比：文件总大小已知且未扫完时显示
@@ -400,11 +657,20 @@
         fmtMB: function (n) {
           return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
         },
+        statusText: function (b) {
+          if (b.status === 'paused') return this.T.grepPaused;
+          if (b.status === 'stopping') return this.T.grepStopping;
+          if (b.status === 'limit') return this.T.grepLimit;
+          if (b.status === 'error') return this.T.grepErrorState;
+          if (b.status === 'done') return this.T.grepDone;
+          if (b.status === 'stale') return this.T.grepCanContinue;
+          return this.T.grepScanning;
+        },
         meta: function (b) {
-          var st = b.done ? (b.endReached ? this.T.grepDone : this.T.grepCanContinue) : this.T.grepScanning;
+          var st = this.statusText(b);
           var pct = (b.size && !b.done) ? ' · ' + this.progressOf(b) + '%' : '';
           var el = b.elapsedMs ? ' · ' + (b.elapsedMs / 1000).toFixed(1) + 's' : '';
-          return b.keyword + ' · ' + this.T.grepCtx.replace('{n}', b.context) +
+          return b.fileName + ' · ' + b.keyword + ' · ' + this.T.grepCtx.replace('{n}', b.context) +
             ' · ' + this.T.grepHits.replace('{n}', b.total) +
             ' · ' + this.T.grepScanned.replace('{n}', this.fmtMB(b.scanned)) + pct + el + ' · ' + st;
         },

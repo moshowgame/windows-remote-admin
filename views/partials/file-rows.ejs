@@ -8,7 +8,8 @@
   </tr>
 <% } %>
 <% for (const it of items) { %>
-  <tr>
+  <tr data-filter-text="<%= (it.name + ' ' + it.sizeText + ' ' + it.mtimeText).toLowerCase() %>"
+      x-show="!filter.trim() || $el.dataset.filterText.indexOf(filter.trim().toLowerCase()) !== -1">
     <td class="w-1">
       <%# 勾选集合存于页面 Alpine 组件（x-model 数组，value 为完整路径），跨目录浏览保留 %>
       <input class="form-check-input file-check m-0" type="checkbox" value="<%= it.path %>" x-model="sel"
@@ -72,6 +73,14 @@
           <% } %>
         <% } %>
       </div>
+    </td>
+  </tr>
+<% } %>
+<% if (items && items.length > 0) { %>
+  <tr x-show="filter.trim() && visibleItems.length === 0">
+    <td colspan="6" class="text-center text-secondary py-4">
+      <i class="ti ti-filter-off me-1"></i><span x-text="T.filterNoMatch"></span>
+      <button type="button" class="btn btn-sm btn-link ms-1" @click="filter = ''" x-text="T.clearFilter"></button>
     </td>
   </tr>
 <% } %>

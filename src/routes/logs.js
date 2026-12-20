@@ -497,6 +497,9 @@ module.exports = async function logsRoutes(app) {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+    // 立即把响应头发给浏览器：即使暂时没有新日志，也能触发 EventSource onopen，
+    // 让页面及时显示“实时中”，而不是等到 25s 心跳才变成已连接。
+    reply.raw.flushHeaders();
 
     const send = (html) => {
       try {

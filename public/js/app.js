@@ -20,6 +20,38 @@
     if (card) card.remove();
   });
 
+  // 通用复制按钮：任务结果等动态区域用 data-wra-copy 携带文本，data-copied-msg / data-copy-failed-msg 携带提示文案
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    ta.remove();
+    if (!ok) throw new Error('copy failed');
+  }
+  function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      try { legacyCopy(text); resolve(); } catch (err) { reject(err); }
+    });
+  }
+  document.body.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-wra-copy]') : null;
+    if (!btn) return;
+    var text = btn.getAttribute('data-wra-copy') || '';
+    copyToClipboard(text).then(function () {
+      showToast(btn.getAttribute('data-copied-msg') || 'Copied', 'success');
+    }, function () {
+      showToast(btn.getAttribute('data-copy-failed-msg') || 'Copy failed', 'error');
+    });
+  });
+
   // 全局 Toast（基于 Tabler/Bootstrap 5 的样式，纯 DOM 实现）
   // 注意：tabler.min.js 是 IIFE 打包，不暴露 window.bootstrap（无 bootstrap.Toast 可用），
   // 因此直接加 .show 类展示并定时移除；关闭按钮手动移除元素

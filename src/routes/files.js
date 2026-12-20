@@ -264,14 +264,15 @@ module.exports = async function filesRoutes(app) {
     if (!st || st.isDirectory() || path.extname(full).toLowerCase() !== '.zip') {
       throw new PathError(request.t('files.errNotZip'));
     }
-    const t = archive.enqueue(
-      request.session.get('username'),
+    const username = request.session.get('username');
+    archive.enqueue(
+      username,
       'extract',
       request.t('files.taskExtract').replace('{name}', path.basename(full)),
       (task) => archive.extractZip(full, task.id)
     );
     audit(request, '解压压缩包', { path: full });
-    return reply.view('partials/task-list', { tasks: [t], oob: true });
+    return reply.view('partials/task-list', { tasks: archive.activeTasksFor(username), oob: true });
   });
 
   // ---- 压缩（异步任务，支持多选）----
@@ -300,14 +301,15 @@ module.exports = async function filesRoutes(app) {
         throw new PathError(request.t('files.errCompressNested'));
       }
     }
-    const t = archive.enqueue(
-      request.session.get('username'),
+    const username = request.session.get('username');
+    archive.enqueue(
+      username,
       'compress',
       request.t('files.taskCompress').replace('{n}', resolved.length).replace('{name}', path.basename(destZip)),
       (task) => archive.compressZip(resolved.map((r) => r.full), destZip, task.id)
     );
     audit(request, '压缩文件', { count: resolved.length, dest: destZip });
-    return reply.view('partials/task-list', { tasks: [t], oob: true });
+    return reply.view('partials/task-list', { tasks: archive.activeTasksFor(username), oob: true });
   });
 
   // ---- 新建文件夹 ----
@@ -402,6 +404,12 @@ module.exports = async function filesRoutes(app) {
       clearInterval(hb);
       archive.taskEvents.off('task', onTask);
     });
+  });
+
+  // ---- 移除已结束的任务卡（仅本人、仅已结束任务）----
+  app.post('/files/tasks/:id/dismiss', async (request, reply) => {
+    archive.dismissTask(String(request.params.id || ''), request.session.get('username'));
+    return reply.code(204).send();
   });
 };
 

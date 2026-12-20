@@ -862,3 +862,107 @@ body {
 .wra-login-footer a:hover {
   opacity: 1;
 }
+
+/* ============================================================
+   交互第一批：固定任务中心 / 智能跟随日志
+   ============================================================ */
+
+/* ---- 固定任务中心：新任务出现时自动展开，完成后保留到手动移除 ---- */
+.wra-task-center {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1040;
+  width: min(400px, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.wra-task-center > * { pointer-events: auto; }
+.wra-task-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--wra-border, #dce1e8);
+  border-radius: 999px;
+  background: var(--wra-surface, #fff);
+  color: var(--wra-text, #182433);
+  box-shadow: var(--wra-shadow-md, 0 8px 24px rgba(15, 23, 42, 0.16));
+  padding: 0.45rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition: box-shadow 0.15s ease, transform 0.1s ease;
+}
+.wra-task-toggle:hover { box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24); }
+.wra-task-toggle:active { transform: translateY(1px); }
+.wra-task-toggle .badge { font-weight: 600; }
+.wra-task-drawer {
+  width: 100%;
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  background: var(--wra-surface, #fff);
+  border: 1px solid var(--wra-border, #dce1e8);
+  border-radius: 12px;
+  padding: 0.6rem;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22);
+}
+.wra-task-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.1rem 0.15rem 0.45rem;
+}
+.wra-task-drawer .card {
+  border-radius: 8px;
+  box-shadow: none;
+  margin-bottom: 0.5rem;
+}
+.wra-task-drawer .card:last-child { margin-bottom: 0; }
+
+/* ---- 日志：新日志提示 + 连接/跟随状态 ---- */
+.wra-log-wrap { position: relative; }
+.wra-log-new {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 3;
+  border-radius: 999px;
+  padding-inline: 0.9rem;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.28);
+}
+.wra-log-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  background: #f59f00;
+}
+.wra-log-dot.is-live {
+  background: #2fb344;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #2fb344 22%, transparent);
+}
+.wra-log-dot.is-warn {
+  background: #f59f00;
+  animation: wra-log-pulse 1.2s ease-in-out infinite;
+}
+@keyframes wra-log-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (max-width: 575.98px) {
+  .wra-task-center {
+    right: 0.75rem;
+    bottom: 0.75rem;
+    width: calc(100vw - 1.5rem);
+  }
+  .wra-task-drawer { max-height: 50vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wra-log-dot.is-warn { animation: none; }
+  .wra-task-toggle { transition: none; }
+}

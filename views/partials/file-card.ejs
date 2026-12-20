@@ -56,24 +56,28 @@
       </form>
       <%# 批量操作条：压缩 / 删除选中（确认后走 htmx） %>
       <button type="button" class="btn btn-sm" :disabled="!sel.length" title="<%= t('files.compressSelTitle') %>"
-              @click="WRAFilesUI.askCompress(sel.slice())">
+              @click="compressSelected()">
         <i class="ti ti-file-zip me-1"></i><%= t('files.compressSelected') %>
       </button>
       <button type="button" class="btn btn-sm btn-outline-danger" :disabled="!sel.length" title="<%= t('files.deleteSelTitle') %>"
-              @click="WRAFilesUI.askDelete(sel.slice())">
+              @click="openBatchDelete()">
         <i class="ti ti-trash me-1"></i><%= t('files.deleteSelected') %>
       </button>
       <% } %>
       <button type="button" class="btn btn-sm" :disabled="!sel.length" title="<%= t('files.zipDlTitle') %>"
-              @click="WRAFilesUI.askZipDl(sel.slice())">
+              @click="downloadSelectedZip()">
         <i class="ti ti-download me-1"></i><%= t('files.downloadZip') %>
       </button>
-      <%# 即时过滤（前端遍历行，零请求；OOB 刷新后 x-model 自动恢复关键字） %>
+      <%# 即时过滤（行用 x-show 响应式隐藏，零请求；OOB 刷新后 x-model 自动恢复关键字） %>
       <input id="file-filter" type="search" class="form-control form-control-sm w-auto" style="min-width: 150px"
              placeholder="<%= t('files.filterPh') %>" autocomplete="off" title="<%= t('files.filterPh') %>"
-             x-model="filter" x-effect="applyRowFilter()">
-      <span id="selection-count" class="small text-secondary ms-auto"
-            x-text="sel.length ? T.selectedCount.replace('{n}', sel.length) : ''"></span>
+             x-model="filter" @keydown.escape="filter = ''">
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <span id="selection-count" class="small text-secondary" x-show="sel.length"
+              x-text="T.selectionSummary.replace('{n}', sel.length).replace('{m}', visibleItems.length)"></span>
+        <button id="selection-clear" type="button" class="btn btn-sm btn-link p-0" x-show="sel.length"
+                @click="sel = []" x-text="T.clearSelection"></button>
+      </div>
     </div>
     <input type="hidden" id="cur-sort" value="<%= sort %>">
     <input type="hidden" id="cur-order" value="<%= order %>">
@@ -83,13 +87,13 @@
       <thead>
         <tr>
           <th class="w-1">
-            <%# 全选（增量语义：只增删当前目录条目，跨目录已选保留；data-names 由服务端注入） %>
+            <%# 全选只作用于当前可见（经过滤）的条目；data-items 由服务端注入供 Alpine 派生状态使用 %>
             <input type="checkbox" id="file-sel-all" class="form-check-input m-0"
                    aria-label="<%= t('files.select') %>"
-                   data-names="<%= JSON.stringify(items.map(function (i) { return i.path; })) %>"
+                   data-items="<%= JSON.stringify(items.map(function (i) { return { path: i.path, name: i.name, sizeText: i.sizeText, mtimeText: i.mtimeText, isDirectory: i.isDirectory }; })) %>"
                    :checked="allSelected"
                    x-effect="$el.indeterminate = someSelected"
-                   @change="toggleAll($el.checked, JSON.parse($el.dataset.names || '[]'))">
+                   @change="toggleAll($el.checked)">
           </th>
           <th class="w-1"></th>
           <th>
