@@ -66,7 +66,8 @@
             </div>
           </div>
 
-          <ul class="nav nav-tabs card-header-tabs mt-3" role="tablist">
+          <%# 注意：这里位于 card-body 内，不能使用 card-header-tabs（其负外边距只适用于 card-header，会导致标签栏与内容重叠） %>
+          <ul class="nav nav-tabs mt-3" role="tablist">
             <li class="nav-item">
               <button class="nav-link" type="button" :class="{ active: tab === 'headers' }" @click="tab = 'headers'"><%= t('http.tabHeaders') %></button>
             </li>
