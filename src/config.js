@@ -38,6 +38,46 @@ if (env.WRA_PATH_WHITELIST !== undefined) {
 }
 if (env.WRA_LOG_RETENTION) config.logRetentionDays = num(env.WRA_LOG_RETENTION);
 
+// 4. HTTPS（可选）：应用自身终结 TLS 时启用。
+//    TLS 下限硬编码在 src/lib/security.js（TLS_MIN_VERSION='TLSv1.2'），此处不提供任何调低入口。
+//    证书用文件路径指定（.env 里塞 PEM 多行文本不便）：WRA_HTTPS_KEY_FILE / WRA_HTTPS_CERT_FILE
+if (!config.https || typeof config.https !== 'object') config.https = {};
+const httpsCfg = config.https;
+if (httpsCfg.enabled === undefined) httpsCfg.enabled = false;
+if (!httpsCfg.keyFile) httpsCfg.keyFile = '';
+if (!httpsCfg.certFile) httpsCfg.certFile = '';
+if (!httpsCfg.port) httpsCfg.port = 0;
+if (env.WRA_HTTPS_ENABLED !== undefined) {
+  httpsCfg.enabled = env.WRA_HTTPS_ENABLED === 'true' || env.WRA_HTTPS_ENABLED === '1';
+}
+if (env.WRA_HTTPS_KEY_FILE) httpsCfg.keyFile = env.WRA_HTTPS_KEY_FILE;
+if (env.WRA_HTTPS_CERT_FILE) httpsCfg.certFile = env.WRA_HTTPS_CERT_FILE;
+if (env.WRA_HTTPS_PORT) httpsCfg.port = num(env.WRA_HTTPS_PORT);
+
+// trustProxy：默认只信任「本机」发来的 X-Forwarded-For。
+// 依据：反代通常与 WRA 同机（nginx/IIS on localhost），此时取真实客户端 IP 是对的；
+//       而 WRA 直连暴露时，对端是内网/公网 IP，若无条件信任 XFF，攻击者随机伪造
+//       X-Forwarded-For 即可绕过 /login 限流并伪造审计日志里的 ip 字段。
+// 覆盖：WRA_TRUST_PROXY=true | false | <IP/CIDR 列表>（逗号/竖线/空格分隔）。
+function isLoopbackPeer(addr) {
+  if (!addr) return false;
+  const a = String(addr).replace(/^::ffff:/i, '').trim();
+  return a === '::1' || a === '127.0.0.1' || /^127\./.test(a);
+}
+
+function resolveTrustProxy() {
+  const raw = env.WRA_TRUST_PROXY;
+  if (raw !== undefined && raw !== '') {
+    const v = String(raw).trim();
+    const low = v.toLowerCase();
+    if (low === 'true' || low === '1') return true;
+    if (low === 'false' || low === '0') return false;
+    if (/^\d+$/.test(v)) return parseInt(v, 10);
+    return v.split(/[|,\s]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  return isLoopbackPeer; // Fastify: (address, hop) => boolean
+}
+
 // 保存用户配置：合并写入 config.json（保留既有键），并同步运行时 config
 // auth 段需深合并：config.json 通常只写 auth.ldap，浅合并会把 auth.mode 冲掉
 function mergeAuth(base, patch) {
@@ -82,4 +122,4 @@ function ensureSessionKey(dataDir) {
   return Buffer.from(hex, 'hex');
 }
 
-module.exports = { config, ROOT, ensureSessionKey, saveUserConfig };
+module.exports = { config, ROOT, ensureSessionKey, saveUserConfig, resolveTrustProxy };

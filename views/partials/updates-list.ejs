@@ -13,7 +13,7 @@
       <tr><td colspan="4" class="text-center text-secondary py-4"><%= t('updates.empty') %></td></tr>
       <% } %>
       <% items.forEach(function (u) { %>
-      <tr class="updates-row">
+      <tr class="updates-row" x-show="rowMatch($el)">
         <td><span class="badge bg-blue-lt"><%= u.desc %></span></td>
         <td class="font-monospace"><%= u.id %></td>
         <td class="text-secondary small"><%= u.on %></td>

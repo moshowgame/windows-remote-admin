@@ -32,9 +32,10 @@
         </td>
         <% if (role !== 'readonly') { %>
         <td class="text-end">
-          <button type="button" class="btn btn-sm btn-outline-danger smb-closefile"
+          <button type="button" class="btn btn-sm btn-outline-danger"
                   data-id="<%= f.id %>" data-path="<%= f.path %>"
-                  title="<%= t('smb.closeFile') %>"><i class="ti ti-x"></i></button>
+                  title="<%= t('smb.closeFile') %>"
+                  @click="askCloseFile($el.dataset.id, $el.dataset.path)"><i class="ti ti-x"></i></button>
         </td>
         <% } %>
       </tr>

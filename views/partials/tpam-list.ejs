@@ -9,14 +9,16 @@
         <label class="form-label small mb-1"><%= t('tpam.credUser') %></label>
         <div class="input-group input-group-sm">
           <input class="form-control font-monospace" readonly value="<%= cred.username %>">
-          <button class="btn tpam-copy" data-value="<%= cred.username %>" type="button" title="<%= t('tpam.copy') %>"><i class="ti ti-copy"></i></button>
+          <button class="btn tpam-copy" data-value="<%= cred.username %>" type="button" title="<%= t('tpam.copy') %>"
+                  @click="copy($el.dataset.value)"><i class="ti ti-copy"></i></button>
         </div>
       </div>
       <div class="col-md-6">
         <label class="form-label small mb-1"><%= t('tpam.credPwd') %></label>
         <div class="input-group input-group-sm">
           <input class="form-control font-monospace" readonly value="<%= cred.password %>">
-          <button class="btn tpam-copy" data-value="<%= cred.password %>" type="button" title="<%= t('tpam.copy') %>"><i class="ti ti-copy"></i></button>
+          <button class="btn tpam-copy" data-value="<%= cred.password %>" type="button" title="<%= t('tpam.copy') %>"
+                  @click="copy($el.dataset.value)"><i class="ti ti-copy"></i></button>
         </div>
       </div>
     </div>
@@ -60,7 +62,8 @@
             <td><span class="badge bg-azure-lt"><%= it.remainingStr %></span></td>
             <% if (isAdmin) { %>
             <td class="text-end">
-              <button class="btn btn-sm btn-outline-danger tpam-revoke" data-user="<%= it.username %>">
+              <button class="btn btn-sm btn-outline-danger tpam-revoke" data-user="<%= it.username %>"
+                      @click="askRevoke($el.dataset.user)">
                 <i class="ti ti-ban me-1"></i><%= t('tpam.revoke') %>
               </button>
             </td>

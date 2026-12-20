@@ -1,161 +1,156 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    invalidStaff: t('tpam.invalidStaff'),
+    invalidCrIn: t('tpam.invalidCrIn'),
+    copied: t('tpam.copied'),
+  };
+%>
+<script type="application/json" id="tpam-i18n"><%- jsonForScript(I18N) %></script>
 
-<div class="page-header d-print-none mb-2">
-  <div class="row align-items-center g-2">
-    <div class="col">
-      <h2 class="page-title"><i class="ti ti-key me-2"></i><%= t('tpam.title') %></h2>
-    </div>
-    <div class="col-auto text-secondary small">
-      <%= t('tpam.subtitle') %>
-    </div>
-  </div>
-</div>
+<div x-data="tpamPage()"
+     x-effect="document.body.classList.toggle('modal-open', revokeOpen)">
 
-<div class="alert alert-info mb-3">
-  <i class="ti ti-info-circle me-1"></i><%= t('tpam.info') %>
-</div>
-
-<% if (isAdmin) { %>
-<div class="card mb-3">
-  <div class="card-header py-2">
-    <h3 class="card-title"><i class="ti ti-user-plus me-2"></i><%= t('tpam.genTitle') %></h3>
-  </div>
-  <div class="card-body pb-1">
-    <div class="row g-2 align-items-end mb-2">
-      <div class="col-auto">
-        <label class="form-label small mb-1" for="tpam-staff"><%= t('tpam.staffId') %></label>
-        <input id="tpam-staff" class="form-control form-control-sm" type="text" maxlength="32"
-               placeholder="<%= t('tpam.staffIdPh') %>" style="max-width:220px;" autocomplete="off">
+  <div class="page-header d-print-none mb-2">
+    <div class="row align-items-center g-2">
+      <div class="col">
+        <h2 class="page-title"><i class="ti ti-key me-2"></i><%= t('tpam.title') %></h2>
       </div>
-      <div class="col-auto">
-        <label class="form-label small mb-1" for="tpam-crin"><%= t('tpam.crIn') %></label>
-        <input id="tpam-crin" class="form-control form-control-sm" type="text" maxlength="40"
-               placeholder="<%= t('tpam.crInPh') %>" style="max-width:260px;" autocomplete="off">
-      </div>
-      <div class="col-auto">
-        <button id="tpam-gen" class="btn btn-sm btn-primary" type="button">
-          <i class="ti ti-plus me-1"></i><%= t('tpam.generate') %>
-        </button>
-      </div>
-    </div>
-    <div class="text-secondary small mb-2"><i class="ti ti-clock me-1"></i><%= t('tpam.genHint') %></div>
-  </div>
-</div>
-<% } %>
-
-<div id="tpam-panel">
-  <%- include('../partials/tpam-list', { items: items, isAdmin: isAdmin, cred: cred }) %>
-</div>
-
-<% if (isAdmin) { %>
-<!-- 吊销确认 -->
-<div class="modal" id="tpam-revoke-modal" tabindex="-1" style="display:none;">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title text-danger"><i class="ti ti-ban me-1"></i><%= t('tpam.revokeTitle') %></h5>
-        <button type="button" class="btn-close" id="tpam-revoke-x"></button>
-      </div>
-      <div class="modal-body">
-        <p class="mb-0 small"><%= t('tpam.revokeMsg') %> <span class="font-monospace text-danger" id="tpam-revoke-user"></span></p>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-sm" id="tpam-revoke-cancel"><%= t('common.cancel') %></button>
-        <button type="button" class="btn btn-sm btn-danger" id="tpam-revoke-confirm"><%= t('tpam.revoke') %></button>
+      <div class="col-auto text-secondary small">
+        <%= t('tpam.subtitle') %>
       </div>
     </div>
   </div>
+
+  <div class="alert alert-info mb-3">
+    <i class="ti ti-info-circle me-1"></i><%= t('tpam.info') %>
+  </div>
+
+  <% if (isAdmin) { %>
+  <div class="card mb-3">
+    <div class="card-header py-2">
+      <h3 class="card-title"><i class="ti ti-user-plus me-2"></i><%= t('tpam.genTitle') %></h3>
+    </div>
+    <div class="card-body pb-1">
+      <div class="row g-2 align-items-end mb-2">
+        <div class="col-auto">
+          <label class="form-label small mb-1" for="tpam-staff"><%= t('tpam.staffId') %></label>
+          <input id="tpam-staff" class="form-control form-control-sm" type="text" maxlength="32"
+                 placeholder="<%= t('tpam.staffIdPh') %>" style="max-width:220px;" autocomplete="off"
+                 x-model="staff" @keydown.enter="generate()">
+        </div>
+        <div class="col-auto">
+          <label class="form-label small mb-1" for="tpam-crin"><%= t('tpam.crIn') %></label>
+          <input id="tpam-crin" class="form-control form-control-sm" type="text" maxlength="40"
+                 placeholder="<%= t('tpam.crInPh') %>" style="max-width:260px;" autocomplete="off"
+                 x-model="crIn" @keydown.enter="generate()">
+        </div>
+        <div class="col-auto">
+          <button id="tpam-gen" class="btn btn-sm btn-primary" type="button" @click="generate()" :disabled="generating">
+            <i class="ti ti-plus me-1"></i><%= t('tpam.generate') %>
+          </button>
+        </div>
+      </div>
+      <div class="text-secondary small mb-2"><i class="ti ti-clock me-1"></i><%= t('tpam.genHint') %></div>
+    </div>
+  </div>
+  <% } %>
+
+  <div id="tpam-panel">
+    <%- include('../partials/tpam-list', { items: items, isAdmin: isAdmin, cred: cred }) %>
+  </div>
+
+  <% if (isAdmin) { %>
+  <!-- 吊销确认 -->
+  <div class="modal" x-cloak :class="{ show: revokeOpen }" :style="revokeOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="revokeOpen = false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title text-danger"><i class="ti ti-ban me-1"></i><%= t('tpam.revokeTitle') %></h5>
+          <button type="button" class="btn-close" @click="revokeOpen = false"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-0 small"><%= t('tpam.revokeMsg') %> <span class="font-monospace text-danger" x-text="revokeUser"></span></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm" @click="revokeOpen = false"><%= t('common.cancel') %></button>
+          <button type="button" class="btn btn-sm btn-danger" @click="confirmRevoke()"><%= t('tpam.revoke') %></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop fade show" x-show="revokeOpen" x-cloak @click="revokeOpen = false"></div>
+  <% } %>
 </div>
 
-<script>
-  document.addEventListener('DOMContentLoaded', function () {
-    var CSRF = '<%= csrf %>';
-    var T = {
-      invalidStaff: '<%= t("tpam.invalidStaff") %>',
-      invalidCrIn: '<%= t("tpam.invalidCrIn") %>',
-      doneGenerate: '<%= t("tpam.doneGenerate") %>',
-      revokeOk: '<%= t("tpam.revokeOk") %>',
-      copied: '<%= t("tpam.copied") %>',
-      actionFailed: '<%= t("tpam.actionFailed") %>'
-    };
+<script nonce="<%= nonce %>">
+  // 页面组件：状态声明式（x-data），服务端交互统一走 HTMX（htmx.ajax 换片 + HX-Trigger toast）
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('tpam-i18n').textContent);
 
-    function toastMsg(msg, type) {
-      document.body.dispatchEvent(new CustomEvent('toast', { detail: { message: msg, type: type || 'success' } }));
-    }
+    Alpine.data('tpamPage', function () {
+      return {
+        T: i18n,
+        staff: '',
+        crIn: '',
+        generating: false,
+        revokeOpen: false,
+        revokeUser: '',
 
-    function swapPanel(html) { document.getElementById('tpam-panel').innerHTML = html; }
-
-    // fetch POST → 解析 HX-Trigger toast → innerHTML 交换 partial
-    function post(url, params) {
-      return fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-csrf-token': CSRF },
-        body: new URLSearchParams(params)
-      }).then(function (r) {
-        var hx = r.headers.get('HX-Trigger');
-        if (hx) {
-          try {
-            var ev = JSON.parse(hx).toast;
-            if (ev && ev.message) {
-              toastMsg(ev.message.indexOf('enc:') === 0 ? decodeURIComponent(ev.message.slice(4)) : ev.message, ev.type);
+        init: function () {
+          var self = this;
+          // 生成成功后清空表单（凭据仅在响应 partial 中展示一次）
+          // （htmx.ajax 的发起元素是 document.body，事件向上冒泡，故监听挂在 body 上）
+          document.body.addEventListener('htmx:afterRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
+            if (path.indexOf('/tpam/generate') !== 0) return;
+            var xhr = e.detail.xhr;
+            if (xhr.status >= 200 && xhr.status < 300) {
+              self.staff = '';
+              self.crIn = '';
             }
-          } catch (e) { /* 忽略 */ }
-        }
-        return r.text().then(function (html) { return { ok: r.ok, html: html }; });
-      });
-    }
+          });
+        },
 
-    function openModal(el) { el.style.display = 'block'; el.classList.add('show'); document.body.classList.add('modal-open'); }
-    function closeModal(el) {
-      el.style.display = 'none'; el.classList.remove('show'); document.body.classList.remove('modal-open');
-      var bd = document.querySelector('.modal-backdrop'); if (bd) bd.remove();
-    }
+        // ---- 生成（凭据随 partial 返回）----
+        generate: function () {
+          var self = this;
+          var staff = String(this.staff || '').trim();
+          var crIn = String(this.crIn || '').trim();
+          if (!staff) { WRA.showToast(this.T.invalidStaff, 'error'); return; }
+          if (!crIn) { WRA.showToast(this.T.invalidCrIn, 'error'); return; }
+          this.generating = true;
+          htmx.ajax('POST', '/tpam/generate', {
+            target: '#tpam-panel', swap: 'innerHTML', values: { staffId: staff, crIn: crIn },
+          }).finally(function () { self.generating = false; });
+        },
 
-    // 生成（凭据仅展示一次，随 partial 返回）
-    document.getElementById('tpam-gen').addEventListener('click', function () {
-      var staff = document.getElementById('tpam-staff').value.trim();
-      var crin = document.getElementById('tpam-crin').value.trim();
-      if (!staff) { toastMsg(T.invalidStaff, 'error'); return; }
-      if (!crin) { toastMsg(T.invalidCrIn, 'error'); return; }
-      var btn = this;
-      btn.disabled = true;
-      post('/tpam/generate', { staffId: staff, crIn: crin })
-        .then(function (res) {
-          btn.disabled = false;
-          if (res.ok) { swapPanel(res.html); document.getElementById('tpam-staff').value = ''; document.getElementById('tpam-crin').value = ''; }
-          else { toastMsg(res.html.slice(0, 150) || T.actionFailed, 'error'); }
-        })
-        .catch(function () { btn.disabled = false; toastMsg(T.actionFailed, 'error'); });
-    });
+        // ---- 吊销 ----
+        askRevoke: function (username) {
+          this.revokeUser = username || '';
+          this.revokeOpen = true;
+        },
+        confirmRevoke: function () {
+          if (!this.revokeUser) return;
+          this.revokeOpen = false;
+          htmx.ajax('POST', '/tpam/revoke', {
+            target: '#tpam-panel', swap: 'innerHTML', values: { username: this.revokeUser },
+          });
+        },
 
-    // 吊销（事件委托，partial 刷新后仍有效）+ 复制凭据
-    var revokeModal = document.getElementById('tpam-revoke-modal');
-    document.addEventListener('click', function (e) {
-      if (e.target.closest('#tpam-revoke-x') || e.target.closest('#tpam-revoke-cancel')) { closeModal(revokeModal); return; }
-      var b = e.target.closest('.tpam-revoke');
-      if (b) {
-        revokeModal.setAttribute('data-user', b.getAttribute('data-user'));
-        document.getElementById('tpam-revoke-user').textContent = b.getAttribute('data-user');
-        openModal(revokeModal);
-        return;
-      }
-      var cp = e.target.closest('.tpam-copy');
-      if (cp && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(cp.getAttribute('data-value') || '')
-          .then(function () { toastMsg(T.copied, 'success'); })
-          .catch(function () { /* 忽略 */ });
-      }
+        // ---- 复制凭据 ----
+        copy: function (value) {
+          var self = this;
+          if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+          navigator.clipboard.writeText(value || '')
+            .then(function () { WRA.showToast(self.T.copied, 'success'); })
+            .catch(function () { /* 忽略 */ });
+        },
+      };
     });
-    document.getElementById('tpam-revoke-confirm').addEventListener('click', function () {
-      var user = revokeModal.getAttribute('data-user');
-      closeModal(revokeModal);
-      post('/tpam/revoke', { username: user })
-        .then(function (res) { if (res.ok) swapPanel(res.html); else toastMsg(res.html.slice(0, 150) || T.actionFailed, 'error'); })
-        .catch(function () { toastMsg(T.actionFailed, 'error'); });
-    });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(revokeModal); });
   });
 </script>
-<% } %>
 
 <%- include('../layouts/layout-bottom') %>

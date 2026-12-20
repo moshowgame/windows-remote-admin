@@ -256,7 +256,16 @@ async function readTextPage(file, page = 1) {
   const slice = lines.slice((cur - 1) * pageSize, cur * pageSize).map((l) =>
     l.length > LINE_MAX ? `${l.slice(0, LINE_MAX)} …（截断，行长 ${l.length}）` : l
   );
-  return { lines: slice, page: cur, pages, totalLines, sizeBytes: st.size, sizeText: sizeText(st.size) };
+  return {
+    lines: slice,
+    page: cur,
+    pages,
+    pageSize,
+    pageStart: (cur - 1) * pageSize + 1,
+    totalLines,
+    sizeBytes: st.size,
+    sizeText: sizeText(st.size),
+  };
 }
 
 // 整文件读取（编辑器用）

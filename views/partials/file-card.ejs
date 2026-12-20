@@ -1,4 +1,6 @@
-<%# 文件管理主卡片（locals: dir, items, sort, order, parent, crumbs） %>
+<%# 文件管理主卡片（locals: dir, items, sort, order, parent, crumbs）
+    说明：本卡片随 #file-main OOB 刷新整体重建，交互状态（勾选集合/过滤词/收藏）保存在
+    页面 Alpine 组件（filesPage）中，重建后由 Alpine 自动恢复绑定 %>
 <div class="card">
   <div class="card-header">
     <div class="d-flex flex-wrap align-items-center gap-2 w-100">
@@ -22,7 +24,8 @@
       <div class="input-group input-group-sm w-auto" style="min-width: 260px">
         <span class="input-group-text"><i class="ti ti-folder"></i></span>
         <input id="current-path" name="path" class="form-control font-monospace" value="<%= dir %>"
-               maxlength="260" autocomplete="off" spellcheck="false" title="<%= t('files.pathHint') %>">
+               maxlength="260" autocomplete="off" spellcheck="false" title="<%= t('files.pathHint') %>"
+               @keydown.enter.prevent="goPath($el.value.trim())">
         <button class="btn" type="button" title="<%= t('files.refresh') %>"
                 hx-post="/files/browse" hx-include="#current-path"
                 hx-vals="<%= JSON.stringify({ sort: sort, order: order }) %>" hx-swap="none">
@@ -31,61 +34,89 @@
       </div>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2 w-100 mt-2">
-      <button id="btn-fav" type="button" class="btn btn-sm" title="<%= t('files.favCurTitle') %>">
-        <i class="ti ti-star me-1"></i><%= t('files.fav') %>
+      <%# 收藏按钮（图标/文案由 isFav 派生状态驱动） %>
+      <button id="btn-fav" type="button" class="btn btn-sm" title="<%= t('files.favCurTitle') %>" @click="toggleFav()">
+        <i :class="isFav ? 'ti ti-star text-warning me-1' : 'ti ti-star me-1'"></i><span x-text="isFav ? T.favorited : T.fav"></span>
       </button>
       <% if (role !== 'readonly') { %>
-      <button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#modal-mkdir">
+      <button type="button" class="btn btn-sm" @click="openMkdir()">
         <i class="ti ti-folder-plus me-1"></i><%= t('files.newFolder') %>
       </button>
       <form id="upload-form" hx-post="/files/upload" hx-encoding="multipart/form-data"
             hx-target="#upload-result-region" hx-swap="innerHTML">
         <input type="hidden" name="path" value="<%= dir %>">
-        <input type="file" name="file" id="upload-input" multiple class="d-none">
-        <button type="button" class="btn btn-sm btn-primary" title="<%= t('files.uploadHere') %>"
-                onclick="document.getElementById('upload-input').click()">
+        <input type="hidden" name="conflict" id="upload-conflict-policy" value="rename">
+        <input type="file" name="file" id="upload-input" multiple class="d-none" @change="onPickUpload($event)">
+        <button type="button" class="btn btn-sm btn-primary" title="<%= t('files.uploadHere') %>" @click="pickUpload()">
           <i class="ti ti-upload me-1"></i><%= t('files.upload') %>
         </button>
-        <label class="form-check form-check-inline mb-0 ms-1 small text-secondary" title="<%= t('files.overwriteHint') %>">
-          <input type="checkbox" name="overwrite" value="1" class="form-check-input mt-0">
-          <span class="form-check-label"><%= t('files.overwrite') %></span>
-        </label>
       </form>
-      <button id="btn-compress-selected" type="button" class="btn btn-sm" disabled title="<%= t('files.compressSelTitle') %>">
-        <i class="ti ti-file-zip me-1"></i><%= t('files.compressSelected') %>
-      </button>
       <% } %>
-      <button id="btn-download-zip" type="button" class="btn btn-sm" disabled title="<%= t('files.zipDlTitle') %>">
-        <i class="ti ti-download me-1"></i><%= t('files.downloadZip') %>
-      </button>
-      <input id="file-filter" type="search" class="form-control form-control-sm w-auto" style="min-width: 150px"
-             placeholder="<%= t('files.filterPh') %>" autocomplete="off" title="<%= t('files.filterPh') %>">
-      <span id="selection-count" class="small text-secondary ms-auto"></span>
+      <%# 即时过滤（行用 x-show 响应式隐藏，零请求；OOB 刷新后 x-model 自动恢复关键字） %>
+      <div class="input-group input-group-sm w-auto ms-auto" style="min-width: 210px">
+        <span class="input-group-text"><i class="ti ti-filter"></i></span>
+        <input id="file-filter" type="search" class="form-control"
+               placeholder="<%= t('files.filterPh') %>" autocomplete="off" title="<%= t('files.filterPh') %>"
+               aria-label="<%= t('files.filterPh') %>"
+               x-model="filter" @keydown.escape="filter = ''">
+      </div>
     </div>
     <input type="hidden" id="cur-sort" value="<%= sort %>">
     <input type="hidden" id="cur-order" value="<%= order %>">
+  </div>
+  <%# 上下文操作条：只有选中条目后才出现，避免常驻工具栏拥挤 %>
+  <div class="wra-selection-bar" x-cloak x-show="sel.length">
+    <i class="ti ti-checkbox text-primary"></i>
+    <span id="selection-count" class="small fw-medium"
+          x-text="T.selectionSummary.replace('{n}', sel.length).replace('{m}', visibleItems.length)"></span>
+    <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+      <% if (role !== 'readonly') { %>
+      <button type="button" class="btn btn-sm" title="<%= t('files.compressSelTitle') %>"
+              @click="compressSelected()">
+        <i class="ti ti-file-zip me-1"></i><%= t('files.compressSelected') %>
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-danger" title="<%= t('files.deleteSelTitle') %>"
+              @click="openBatchDelete()">
+        <i class="ti ti-trash me-1"></i><%= t('files.deleteSelected') %>
+      </button>
+      <% } %>
+      <button type="button" class="btn btn-sm" title="<%= t('files.zipDlTitle') %>"
+              @click="downloadSelectedZip()">
+        <i class="ti ti-download me-1"></i><%= t('files.downloadZip') %>
+      </button>
+      <button id="selection-clear" type="button" class="btn btn-sm btn-link p-0"
+              @click="sel = []" x-text="T.clearSelection"></button>
+    </div>
   </div>
   <div class="table-responsive">
     <table class="table table-vcenter table-hover card-table">
       <thead>
         <tr>
+          <th class="w-1">
+            <%# 全选只作用于当前可见（经过滤）的条目；data-items 由服务端注入供 Alpine 派生状态使用 %>
+            <input type="checkbox" id="file-sel-all" class="form-check-input m-0"
+                   aria-label="<%= t('files.select') %>"
+                   data-items="<%= JSON.stringify(items.map(function (i) { return { path: i.path, name: i.name, sizeText: i.sizeText, mtimeText: i.mtimeText, isDirectory: i.isDirectory, kind: i.kind }; })) %>"
+                   :checked="allSelected"
+                   x-effect="$el.indeterminate = someSelected"
+                   @change="toggleAll($el.checked)">
+          </th>
           <th class="w-1"></th>
-          <th class="w-1"></th>
-          <th>
+          <th aria-sort="<%= sort === 'name' ? (order === 'asc' ? 'ascending' : 'descending') : 'none' %>">
             <a href="#" class="text-reset text-decoration-none"
                hx-post="/files/browse" hx-include="#current-path"
                hx-vals="<%= JSON.stringify({ sort: 'name', order: sort === 'name' && order === 'asc' ? 'desc' : 'asc' }) %>" hx-swap="none"><%= t('files.colName') %>
               <% if (sort === 'name') { %><i class="ti ti-<%= order === 'asc' ? 'chevron-up' : 'chevron-down' %> ms-1"></i><% } %>
             </a>
           </th>
-          <th>
+          <th aria-sort="<%= sort === 'size' ? (order === 'asc' ? 'ascending' : 'descending') : 'none' %>">
             <a href="#" class="text-reset text-decoration-none"
                hx-post="/files/browse" hx-include="#current-path"
                hx-vals="<%= JSON.stringify({ sort: 'size', order: sort === 'size' && order === 'asc' ? 'desc' : 'asc' }) %>" hx-swap="none"><%= t('files.colSize') %>
               <% if (sort === 'size') { %><i class="ti ti-<%= order === 'asc' ? 'chevron-up' : 'chevron-down' %> ms-1"></i><% } %>
             </a>
           </th>
-          <th>
+          <th aria-sort="<%= sort === 'mtime' ? (order === 'asc' ? 'ascending' : 'descending') : 'none' %>">
             <a href="#" class="text-reset text-decoration-none"
                hx-post="/files/browse" hx-include="#current-path"
                hx-vals="<%= JSON.stringify({ sort: 'mtime', order: sort === 'mtime' && order === 'asc' ? 'desc' : 'asc' }) %>" hx-swap="none"><%= t('files.colMtime') %>
@@ -100,10 +131,12 @@
       </tbody>
     </table>
   </div>
-  <div class="card-footer d-none" id="upload-progress-box">
+  <div class="wra-files-hint small text-secondary d-none d-lg-block" x-text="T.keyboardHint"></div>
+  <%# 上传进度（htmx:xhr:progress 事件驱动，状态在 Alpine 组件） %>
+  <div class="card-footer" id="upload-progress-box" :class="upBusy ? '' : 'd-none'">
     <div class="progress">
-      <div id="upload-progress" class="progress-bar" style="width: 0%"></div>
+      <div class="progress-bar" :style="'width: ' + upPct + '%'"></div>
     </div>
-    <div class="small text-secondary mt-1" id="upload-progress-text"><%= t('files.uploading') %></div>
+    <div class="small text-secondary mt-1" x-text="upText"></div>
   </div>
 </div>

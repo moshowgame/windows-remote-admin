@@ -181,6 +181,8 @@ async function applyNtfsRevoke(sharePath, accounts) {
 
 // 新建共享：read/change/full = 账户数组（Full 为锁定保留项）；同时把同等权限应用到 NTFS ACL；返回 {ok, warn?}
 async function createShare(name, sharePath, desc, read, change, full, t) {
+  // 兜底：完全没有权限行时默认 Administrators 全控（否则共享创建后无人可访问）
+  if (!full.length && !read.length && !change.length) full = ['Administrators'];
   const env = {
     WRA_SMB_NAME: name,
     WRA_SMB_PATH: sharePath,
@@ -188,8 +190,9 @@ async function createShare(name, sharePath, desc, read, change, full, t) {
     WRA_SMB_CHANGE: change.join(';'),
     WRA_SMB_FULL: full.join(';'),
   };
-  let cmd = '$p = @{ Name = $env:WRA_SMB_NAME; Path = $env:WRA_SMB_PATH; '
-    + 'FullAccess = ($env:WRA_SMB_FULL -split \';\' | Where-Object { $_ })';
+  // FullAccess/ReadAccess/ChangeAccess 均条件拼接：New-SmbShare 对空数组/null 参数直接报校验错误
+  let cmd = '$p = @{ Name = $env:WRA_SMB_NAME; Path = $env:WRA_SMB_PATH';
+  if (full.length) cmd += '; FullAccess = ($env:WRA_SMB_FULL -split \';\' | Where-Object { $_ })';
   if (read.length) cmd += '; ReadAccess = ($env:WRA_SMB_READ -split \';\' | Where-Object { $_ })';
   if (change.length) cmd += '; ChangeAccess = ($env:WRA_SMB_CHANGE -split \';\' | Where-Object { $_ })';
   if (desc) {

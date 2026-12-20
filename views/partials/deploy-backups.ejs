@@ -19,7 +19,8 @@
       <span class="badge bg-secondary-lt font-monospace" title="<%= b.id %>"><i class="ti ti-history me-1"></i>v<%= b.id.replace(/^deploy-/, '') %></span>
       <span class="ms-auto text-secondary small font-monospace"><%= fmtTime(b.createdAt) %></span>
       <% if (typeof role === 'undefined' || role !== 'readonly') { %>
-      <button type="button" class="btn btn-sm btn-outline-warning deploy-rollback" data-id="<%= b.id %>">
+      <button type="button" class="btn btn-sm btn-outline-warning deploy-rollback" data-id="<%= b.id %>"
+              @click="askRollback($el.dataset.id)">
         <i class="ti ti-arrow-back-up me-1"></i><%= t('deploy.backupRollback') %>
       </button>
       <% } %>

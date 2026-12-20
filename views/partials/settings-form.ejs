@@ -1,6 +1,8 @@
 <%# 设置主区内容（locals: quickAccess, readonly） %>
 <% const ro = readonly === true || role === 'readonly'; %>
-<div class="row g-3">
+<div class="row g-3" x-data="settingsPage()">
+  <%# 快速访问初始数据：随片段一起渲染，OOB 刷新后组件重新读取 %>
+  <script type="application/json" id="qa-data"><%- jsonForScript(quickAccess || []) %></script>
   <div class="col-lg-7">
     <div class="card">
       <div class="card-header">
@@ -22,24 +24,17 @@
         <% } else { %>
         <form id="qa-form" hx-post="/settings/quick-access" hx-swap="none">
           <div id="qa-rows">
-            <% if (!quickAccess || quickAccess.length === 0) { %>
-              <%# 无配置时给一行空行 %>
+            <%# 行由 Alpine x-for 渲染（初始数据见上方 JSON 块），无配置时组件补一行空行 %>
+            <template x-for="(row, i) in rows" :key="i">
               <div class="row g-2 mb-2 qa-row">
-                <div class="col-4"><input name="label" class="form-control" placeholder="<%= t('settings.qaNamePlaceholder') %>" maxlength="50"></div>
-                <div class="col-7"><input name="path" class="form-control font-monospace" placeholder="<%= t('settings.qaPathPlaceholder') %>" spellcheck="false"></div>
-                <div class="col-1"><button type="button" class="btn btn-ghost-danger w-100 qa-del" title="<%= t('settings.qaDeleteRow') %>"><i class="ti ti-x"></i></button></div>
+                <div class="col-4"><input name="label" class="form-control" :placeholder="T.qaNamePlaceholder" maxlength="50" x-model="row.label"></div>
+                <div class="col-7"><input name="path" class="form-control font-monospace" :placeholder="T.qaPathPlaceholder" spellcheck="false" x-model="row.path"></div>
+                <div class="col-1"><button type="button" class="btn btn-ghost-danger w-100 qa-del" :title="T.qaDeleteRow" @click="removeRow(i)"><i class="ti ti-x"></i></button></div>
               </div>
-            <% } %>
-            <% for (const qa of quickAccess) { %>
-              <div class="row g-2 mb-2 qa-row">
-                <div class="col-4"><input name="label" class="form-control" value="<%= qa.label %>" maxlength="50"></div>
-                <div class="col-7"><input name="path" class="form-control font-monospace" value="<%= qa.path %>" spellcheck="false"></div>
-                <div class="col-1"><button type="button" class="btn btn-ghost-danger w-100 qa-del" title="<%= t('settings.qaDeleteRow') %>"><i class="ti ti-x"></i></button></div>
-              </div>
-            <% } %>
+            </template>
           </div>
           <div class="d-flex gap-2 mt-3">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="qa-add">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="qa-add" @click="addRow()">
               <i class="ti ti-plus me-1"></i><%= t('settings.qaAddRow') %>
             </button>
             <button type="submit" class="btn btn-primary btn-sm ms-auto">

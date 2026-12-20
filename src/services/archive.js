@@ -6,7 +6,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const yauzl = require('yauzl');
-const archiver = require('archiver');
+const { createZipArchive } = require('../lib/archiver');
 const { config } = require('../config');
 const { PathError, sizeText, stampNow } = require('./filesystem');
 
@@ -15,6 +15,7 @@ const taskEvents = new EventEmitter();
 taskEvents.setMaxListeners(200);
 
 const queues = new Map(); // username → { running, list: [{t, runFn}] }
+const MAX_HISTORY_PER_USER = 50; // 保留最近完成的任务，供任务中心查看与定位，直到用户手动移除
 let taskSeq = 0;
 
 function newTask(username, type, title) {
@@ -31,6 +32,7 @@ function newTask(username, type, title) {
     endedAt: null,
     error: null,
     resultPath: null,
+    resultDir: null,
   };
   tasks.set(id, t);
   return t;
@@ -43,14 +45,17 @@ function updateTask(id, patch) {
   taskEvents.emit('task', { ...t });
 }
 
-// 完成任务 15s 后从 SSE 面板消失，5 分钟后清理
-function scheduleCleanup(t) {
-  setTimeout(() => taskEvents.emit('task', { username: t.username, refresh: true }), 15 * 1000).unref();
-  setTimeout(() => tasks.delete(t.id), 5 * 60 * 1000).unref();
+// 只裁剪超出上限的最旧已完成任务；运行中的任务永不裁剪
+function pruneCompleted(username) {
+  const completed = [...tasks.values()]
+    .filter((t) => t.username === username && t.endedAt && t.status !== 'pending' && t.status !== 'running')
+    .sort((a, b) => a.endedAt - b.endedAt);
+  while (completed.length > MAX_HISTORY_PER_USER) tasks.delete(completed.shift().id);
 }
 
 // 入队：同用户串行执行，不同用户互不影响
 function enqueue(username, type, title, runFn) {
+  pruneCompleted(username);
   const t = newTask(username, type, title);
   const q = queues.get(username) || { running: false, list: [] };
   queues.set(username, q);
@@ -75,6 +80,7 @@ async function runQueue(username) {
           detail: '完成',
           endedAt: Date.now(),
           resultPath: resultPath || null,
+          resultDir: resultPath ? path.dirname(resultPath) : null,
         });
       } catch (err) {
         updateTask(t.id, {
@@ -84,7 +90,6 @@ async function runQueue(username) {
           error: err.message || '未知错误',
         });
       }
-      scheduleCleanup(t);
     }
   } finally {
     q.running = false;
@@ -92,16 +97,28 @@ async function runQueue(username) {
   }
 }
 
-// 用户当前活跃任务（pending/running + 15s 内结束的）
+// 用户可见的任务（进行中在前，历史完成记录按结束时间倒序）
 function activeTasksFor(username) {
-  const now = Date.now();
-  const out = [];
-  for (const t of tasks.values()) {
-    if (t.username !== username) continue;
-    if (t.status === 'pending' || t.status === 'running') out.push(t);
-    else if (t.endedAt && now - t.endedAt < 15 * 1000) out.push(t);
-  }
-  return out;
+  const isActive = (t) => t.status === 'pending' || t.status === 'running';
+  return [...tasks.values()]
+    .filter((t) => t.username === username)
+    .sort((a, b) => {
+      const aa = isActive(a);
+      const bb = isActive(b);
+      if (aa !== bb) return aa ? -1 : 1;
+      if (!aa) return (b.endedAt || 0) - (a.endedAt || 0);
+      return (a.startedAt || 0) - (b.startedAt || 0);
+    });
+}
+
+// 手动移除已完成/失败的任务；进行中的任务不可移除
+function dismissTask(id, username) {
+  const t = tasks.get(id);
+  if (!t || t.username !== username) return false;
+  if (t.status === 'pending' || t.status === 'running') return false;
+  tasks.delete(id);
+  taskEvents.emit('task', { username, refresh: true });
+  return true;
 }
 
 // 单条目流式落盘
@@ -203,11 +220,12 @@ function extractZip(zipPath, taskId) {
 }
 
 // 压缩：sources 为绝对路径数组，目录整体打包（含目录本身）
-function compressZip(sources, destZip, taskId) {
+async function compressZip(sources, destZip, taskId) {
+  // archiver v8 为 ESM 且无默认导出，统一走适配层构造 zip 归档器
+  const ar = await createZipArchive({ zlib: { level: 6 } });
   return new Promise((resolve, reject) => {
     let settled = false;
     const ws = fs.createWriteStream(destZip);
-    const ar = archiver('zip', { zlib: { level: 6 } });
     let lastPct = -1;
 
     const fail = (e) => {
@@ -271,4 +289,4 @@ function listZipEntries(zipPath, limit = 200) {
   });
 }
 
-module.exports = { enqueue, updateTask, taskEvents, activeTasksFor, extractZip, compressZip, listZipEntries };
+module.exports = { enqueue, updateTask, taskEvents, activeTasksFor, dismissTask, extractZip, compressZip, listZipEntries };

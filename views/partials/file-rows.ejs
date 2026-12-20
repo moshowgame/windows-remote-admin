@@ -1,4 +1,5 @@
 <%# 文件表格行（locals: items, sort, order） %>
+<%# 每行只保留主操作 + “更多”菜单；其余操作在页面级浮动菜单中按组展示 %>
 <% if (!items || items.length === 0) { %>
   <tr>
     <td colspan="6" class="text-center text-secondary py-4">
@@ -7,103 +8,54 @@
   </tr>
 <% } %>
 <% for (const it of items) { %>
-  <tr>
+  <tr data-row-path="<%= it.path %>" data-filter-text="<%= (it.name + ' ' + it.sizeText + ' ' + it.mtimeText).toLowerCase() %>"
+      x-show="!filter.trim() || $el.dataset.filterText.indexOf(filter.trim().toLowerCase()) !== -1"
+      x-bind:tabindex="(focusedPath || (curItems[0] && curItems[0].path)) === $el.dataset.rowPath ? 0 : -1"
+      :class="{ 'wra-row-selected': sel.indexOf($el.dataset.rowPath) !== -1, 'wra-row-focused': focusedPath === $el.dataset.rowPath }"
+      @focus="focusedPath = $el.dataset.rowPath"
+      @click="onRowClick($event, $el)"
+      @keydown="onRowKeydown($event, $el.dataset.rowPath, $el)">
     <td class="w-1">
-      <input class="form-check-input file-check m-0" type="checkbox" data-path="<%= it.path %>" aria-label="<%= t('files.select') %> <%= it.name %>">
+      <input class="form-check-input file-check m-0" type="checkbox" value="<%= it.path %>"
+             :checked="sel.indexOf($el.value) !== -1"
+             @click.prevent="toggleSelectWithShift($el.value, $event)"
+             aria-label="<%= t('files.select') %> <%= it.name %>">
     </td>
     <td class="w-1 text-center">
       <i class="ti <%= it.icon %> fs-3"></i>
     </td>
     <td>
-      <% if (it.kind === 'dir') { %>
-        <a href="#" class="fw-medium text-decoration-none d-inline-block align-middle wra-trunc" title="<%= it.path %>"
-           hx-post="/files/browse" hx-vals="<%= JSON.stringify({ path: it.path, sort: sort, order: order }) %>" hx-swap="none"><%= it.name %></a>
-      <% } else { %>
-        <span class="d-inline-block align-middle wra-trunc" title="<%= it.path %>"><%= it.name %></span>
-      <% } %>
+      <a href="#" class="fw-medium text-decoration-none d-inline-block align-middle wra-trunc wra-file-link"
+         title="<%= it.path %>" data-path="<%= it.path %>"
+         @click.prevent="openItemPath($el.dataset.path)"><%= it.name %></a>
     </td>
     <td class="text-secondary text-nowrap"><%= it.sizeText %></td>
     <td class="text-secondary text-nowrap"><%= it.mtimeText %></td>
     <td class="text-end text-nowrap">
-      <div class="btn-group btn-group-sm">
-        <%# 主操作 %>
-        <% if (it.kind === 'dir') { %>
-          <button class="btn" type="button" title="<%= t('files.enterDir') %>"
-                  hx-post="/files/browse" hx-vals="<%= JSON.stringify({ path: it.path, sort: sort, order: order }) %>" hx-swap="none">
-            <i class="ti ti-folder-open"></i>
-          </button>
-        <% } else if (it.kind === 'zip') { %>
-          <% if (role !== 'readonly') { %>
-          <button class="btn" type="button" title="<%= t('files.extractHere') %>"
-                  hx-post="/files/extract" hx-vals="<%= JSON.stringify({ path: it.path }) %>" hx-swap="none">
-            <i class="ti ti-folder-plus"></i>
-          </button>
-          <% } else { %>
-          <a class="btn" href="/files/download?path=<%= encodeURIComponent(it.path) %>" title="<%= t('files.download') %>">
-            <i class="ti ti-download"></i>
-          </a>
-          <% } %>
-        <% } else if (it.kind === 'binary') { %>
-          <a class="btn" href="/files/download?path=<%= encodeURIComponent(it.path) %>" title="<%= t('files.download') %>">
-            <i class="ti ti-download"></i>
-          </a>
-        <% } else { %>
-          <button class="btn" type="button" title="<%= t('files.preview') %>"
-                  hx-get="/files/preview" hx-vals="<%= JSON.stringify({ path: it.path }) %>" hx-target="#preview-body" hx-swap="innerHTML">
-            <i class="ti ti-eye"></i>
-          </button>
-        <% } %>
-        <button class="btn dropdown-toggle dropdown-toggle-split" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-          <span class="visually-hidden"><%= t('files.moreActions') %></span>
+      <div class="btn-group btn-group-sm" role="group" aria-label="<%= t('files.colActions') %>">
+        <button class="btn" type="button"
+                title="<%= it.kind === 'dir' ? t('files.enterDir') : (it.kind === 'binary' ? t('files.infoPreview') : t('files.preview')) %>"
+                aria-label="<%= it.kind === 'dir' ? t('files.enterDir') : (it.kind === 'binary' ? t('files.infoPreview') : t('files.preview')) %>"
+                data-file-action="<%= it.kind === 'dir' ? 'browse' : 'preview' %>" data-path="<%= it.path %>">
+          <i class="ti <%= it.kind === 'dir' ? 'ti-folder-open' : 'ti-eye' %>"></i>
         </button>
-        <div class="dropdown-menu dropdown-menu-end">
-          <% if (it.kind === 'dir') { %>
-            <% if (role !== 'readonly') { %>
-            <button class="dropdown-item file-compress-one" type="button" data-path="<%= it.path %>">
-              <i class="ti ti-file-zip me-1"></i><%= t('files.compress') %>
-            </button>
-            <div class="dropdown-divider"></div>
-            <% } %>
-          <% } else { %>
-            <button class="dropdown-item" type="button"
-                    hx-get="/files/preview" hx-vals="<%= JSON.stringify({ path: it.path }) %>" hx-target="#preview-body" hx-swap="innerHTML">
-              <i class="ti ti-eye me-1"></i><%= it.kind === 'binary' ? t('files.infoPreview') : t('files.preview') %>
-            </button>
-            <% if (it.kind === 'text') { %>
-              <a class="dropdown-item" href="/editor?path=<%= encodeURIComponent(it.path) %>">
-                <i class="ti ti-pencil me-1"></i><%= t('files.edit') %>
-              </a>
-              <% if (it.name.toLowerCase().endsWith('.log')) { %>
-                <a class="dropdown-item" href="/logs?file=<%= encodeURIComponent(it.path) %>">
-                  <i class="ti ti-activity me-1"></i><%= t('nav.logs') %>
-                </a>
-              <% } %>
-            <% } %>
-            <% if (it.kind === 'zip' && role !== 'readonly') { %>
-              <button class="dropdown-item" type="button" hx-post="/files/extract" hx-vals="<%= JSON.stringify({ path: it.path }) %>" hx-swap="none">
-                <i class="ti ti-folder-plus me-1"></i><%= t('files.extract') %>
-              </button>
-            <% } %>
-            <a class="dropdown-item" href="/files/download?path=<%= encodeURIComponent(it.path) %>">
-              <i class="ti ti-download me-1"></i><%= t('files.download') %>
-            </a>
-            <% if (role !== 'readonly') { %>
-            <button class="dropdown-item file-compress-one" type="button" data-path="<%= it.path %>">
-              <i class="ti ti-file-zip me-1"></i><%= t('files.compress') %>
-            </button>
-            <div class="dropdown-divider"></div>
-            <button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#modal-rename"
-                    data-path="<%= it.path %>" data-name="<%= it.name %>">
-              <i class="ti ti-edit me-1"></i><%= t('files.rename') %>
-            </button>
-            <button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#modal-delete"
-                    data-path="<%= it.path %>" data-name="<%= it.name %>" data-isdir="<%= it.isDirectory ? '1' : '0' %>">
-              <i class="ti ti-trash me-1"></i><%= t('common.delete') %>
-            </button>
-            <% } %>
-          <% } %>
-        </div>
+        <button class="btn" type="button" data-row-menu-toggle
+                data-path="<%= it.path %>" data-name="<%= it.name %>"
+                title="<%= t('files.moreActions') %>"
+                aria-label="<%= t('files.moreActionsFor').replace('{name}', it.name) %>"
+                aria-haspopup="menu" :aria-expanded="menuPath === $el.dataset.path"
+                @click.stop="openRowMenu($el.dataset.path, $event)">
+          <i class="ti ti-dots-vertical"></i>
+        </button>
       </div>
+    </td>
+  </tr>
+<% } %>
+<% if (items && items.length > 0) { %>
+  <tr x-show="filter.trim() && visibleItems.length === 0">
+    <td colspan="6" class="text-center text-secondary py-4">
+      <i class="ti ti-filter-off me-1"></i><span x-text="T.filterNoMatch"></span>
+      <button type="button" class="btn btn-sm btn-link ms-1" @click="filter = ''" x-text="T.clearFilter"></button>
     </td>
   </tr>
 <% } %>

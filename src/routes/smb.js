@@ -32,15 +32,20 @@ async function readFields(request) {
 }
 
 // access 条目解析与校验：[{account, right}]，非法直接 400
+// 兼容两种入参形态：每项一个 JSON 对象（multipart / 重复键），或单个 JSON 数组（htmx values 一次性提交）
 function parseAccessItems(request, raw) {
   const out = [];
-  for (const item of raw) {
-    let a;
-    try { a = typeof item === 'string' ? JSON.parse(item) : item; } catch { throw bad(request.t, 'smb.invalidAccess'); }
+  const push = (a) => {
     const account = String((a || {}).account || '').trim();
     const right = String((a || {}).right || '');
     if (!smb.ACCOUNT_RE.test(account) || !smb.RIGHTS.includes(right)) throw bad(request.t, 'smb.invalidAccess');
     out.push({ account, right });
+  };
+  for (const item of raw) {
+    let a;
+    try { a = typeof item === 'string' ? JSON.parse(item) : item; } catch { throw bad(request.t, 'smb.invalidAccess'); }
+    if (Array.isArray(a)) a.forEach(push);
+    else push(a);
   }
   return out;
 }

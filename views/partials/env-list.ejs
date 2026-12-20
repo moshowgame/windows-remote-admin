@@ -24,9 +24,15 @@
         </td>
         <td class="font-monospace text-break small" id="env-cell-<%= i.name %>-<%= scope %>">
           <% if (sens) { %>
-          <span class="text-secondary env-masked">••••••••</span>
+          <%# 打码值与揭示值由 Alpine 状态切换（revealed[作用域|名称]） %>
+          <span class="text-secondary env-masked" data-env-key="<%= scope %>|<%= i.name %>"
+                x-show="!revealed[$el.dataset.envKey]">••••••••</span>
+          <span class="text-break" data-env-key="<%= scope %>|<%= i.name %>"
+                x-show="!!revealed[$el.dataset.envKey]" x-text="revealed[$el.dataset.envKey] || ''"></span>
           <% if (role === 'admin') { %>
-          <a href="#" class="env-reveal ms-1" data-name="<%= i.name %>" data-scope="<%= scope %>" title="<%= t('env.reveal') %>"><i class="ti ti-eye fs-2"></i></a>
+          <a href="#" class="env-reveal ms-1" data-name="<%= i.name %>" data-scope="<%= scope %>"
+             title="<%= t('env.reveal') %>"
+             @click.prevent="reveal($el.dataset.name, $el.dataset.scope, 'cell')"><i class="ti ti-eye fs-2"></i></a>
           <% } %>
           <% } else { %>
           <%= val.length > 160 ? val.slice(0, 160) + '…' : val %>
@@ -38,17 +44,20 @@
                   data-name="<%= i.name %>" data-scope="<%= scope %>"
                   data-val="<%= sens ? '' : val.replace(/"/g, '&quot;') %>"
                   data-sens="<%= sens ? '1' : '' %>"
-                  title="<%= t('env.view') %>"><i class="ti ti-eye"></i></button>
+                  title="<%= t('env.view') %>"
+                  @click="openView($el.dataset.name, $el.dataset.scope, $el.dataset.val, $el.dataset.sens === '1')"><i class="ti ti-eye"></i></button>
           <% if (role !== 'readonly') { %>
           <button type="button" class="btn btn-sm btn-outline-secondary env-edit"
                   data-name="<%= i.name %>" data-scope="<%= scope %>"
                   data-val="<%= sens ? '' : val.replace(/"/g, '&quot;') %>"
                   data-sens="<%= sens ? '1' : '' %>"
-                  title="<%= t('env.edit') %>"><i class="ti ti-pencil"></i></button>
+                  title="<%= t('env.edit') %>"
+                  @click="openEdit($el.dataset.name, $el.dataset.scope, $el.dataset.val, $el.dataset.sens === '1')"><i class="ti ti-pencil"></i></button>
           <% if (!critical) { %>
           <button type="button" class="btn btn-sm btn-outline-danger env-del"
                   data-name="<%= i.name %>" data-scope="<%= scope %>"
-                  title="<%= t('env.delete') %>"><i class="ti ti-trash"></i></button>
+                  title="<%= t('env.delete') %>"
+                  @click="askDelete($el.dataset.name, $el.dataset.scope)"><i class="ti ti-trash"></i></button>
           <% } else { %>
           <button type="button" class="btn btn-sm btn-outline-secondary" disabled
                   title="<%= t('env.criticalProtected') %>"><i class="ti ti-lock"></i></button>

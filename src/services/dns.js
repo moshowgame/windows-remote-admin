@@ -36,7 +36,7 @@ async function readHosts() {
 // 保存 hosts：先时间戳备份（hosts.bak-yyyyMMdd-HHmmss），再经临时文件原子替换
 // 调用方须先做权限与审计；返回备份文件名
 async function writeHosts(content) {
-  const text = String(content == null ? '' : content);
+  let text = String(content == null ? '' : content); // 浏览器 textarea 会吃掉结尾换行，需补回
   if (text.length > MAX_CONTENT_LEN) throw new Error(`content too large (>${MAX_CONTENT_LEN})`);
   if (!text.endsWith('\n')) text += '\n';
   const dir = path.dirname(HOSTS_PATH);
@@ -49,8 +49,14 @@ async function writeHosts(content) {
   try {
     await fsp.rename(tmp, HOSTS_PATH);
   } catch (e) {
+    // Windows 上 hosts 常被 Dnscache / 杀软占用，rename 覆盖会 EPERM → 退化为原地覆盖写入
+    try {
+      await fsp.writeFile(HOSTS_PATH, text, 'utf8');
+    } catch (e2) {
+      await fsp.unlink(tmp).catch(() => {});
+      throw e2;
+    }
     await fsp.unlink(tmp).catch(() => {});
-    throw e;
   }
   // 清理最旧的备份，仅保留 MAX_BACKUPS 份
   try {

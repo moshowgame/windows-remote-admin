@@ -65,7 +65,8 @@
         <td class="text-end">
           <% if (!protectedPid) { %>
           <button type="button" class="btn btn-sm btn-outline-danger process-kill" title="<%= t('process.kill') %>"
-                  data-pid="<%= row.id %>" data-pname="<%= row.n || '' %>">
+                  data-pid="<%= row.id %>" data-pname="<%= row.n || '' %>"
+                  @click="askKill($el.dataset.pid, $el.dataset.pname)">
             <i class="ti ti-x"></i>
           </button>
           <% } else { %>

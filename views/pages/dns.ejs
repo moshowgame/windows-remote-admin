@@ -1,135 +1,205 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    confirmSave: t('dns.confirmSave'),
+    confirmLoadBackup: t('dns.confirmLoadBackup'),
+    confirmFlush: t('dns.confirmFlush'),
+    saveFailed: t('dns.saveFailed'),
+    backupLoaded: t('dns.backupLoaded'),
+    backupLoadFailed: t('dns.backupLoadFailed'),
+    flushFailed: t('dns.flushFailed'),
+    confirm: t('common.confirm'),
+    cancel: t('common.cancel'),
+  };
+%>
+<script type="application/json" id="dns-i18n"><%- jsonForScript(I18N) %></script>
 
-<div class="page-header d-print-none mb-2">
-  <div class="row align-items-center g-2">
-    <div class="col">
-      <h2 class="page-title"><i class="ti ti-dns me-2"></i><%= t('dns.title') %></h2>
-    </div>
-    <div class="col-auto text-secondary small">
-      <%= t('dns.subtitle') %>
-    </div>
-  </div>
-</div>
+<div x-data="dnsPage()"
+     x-effect="document.body.classList.toggle('modal-open', confirmOpen)">
 
-<!-- hosts 文件 -->
-<div class="card mb-3">
-  <div class="card-header d-flex flex-wrap align-items-center py-2 gap-2">
-    <h3 class="card-title mb-0"><i class="ti ti-file-text me-1"></i><%= t('dns.hostsTitle') %></h3>
-    <span class="text-secondary small font-monospace"><%= hostsWithComment %></span>
-    <div class="ms-auto d-flex align-items-center gap-2">
-      <div id="dns-backups-box" hx-get="/dns/backups" hx-trigger="refreshBackups from:body" hx-swap="innerHTML">
-        <%- include('../partials/dns-backups', { backups: backups, t: t, role: role }) %>
+  <div class="page-header d-print-none mb-2">
+    <div class="row align-items-center g-2">
+      <div class="col">
+        <h2 class="page-title"><i class="ti ti-world-www me-2"></i><%= t('dns.title') %></h2>
       </div>
-      <% if (role !== 'readonly') { %>
-      <button id="dns-hosts-save" class="btn btn-sm btn-primary" type="button">
-        <i class="ti ti-device-floppy me-1"></i><%= t('dns.saveHosts') %>
-      </button>
-      <% } %>
+      <div class="col-auto text-secondary small">
+        <%= t('dns.subtitle') %>
+      </div>
     </div>
   </div>
-  <div class="card-body p-2">
-    <textarea id="dns-hosts-text" class="form-control font-monospace" rows="16" spellcheck="false"
-              <%= role === 'readonly' ? 'readonly' : '' %>><%= hosts %></textarea>
-    <div class="text-secondary small mt-1">
-      <i class="ti ti-info-circle me-1"></i><%= t('dns.hostsHint') %>
+
+  <!-- hosts 文件 -->
+  <div class="card mb-3">
+    <div class="card-header d-flex flex-wrap align-items-center py-2 gap-2">
+      <h3 class="card-title mb-0"><i class="ti ti-file-text me-1"></i><%= t('dns.hostsTitle') %></h3>
+      <span class="text-secondary small font-monospace"><%= hostsWithComment %></span>
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <!-- 保存后由服务端 HX-Trigger: refreshBackups 触发重载 -->
+        <div id="dns-backups-box" hx-get="/dns/backups" hx-trigger="refreshBackups from:body" hx-swap="innerHTML">
+          <%- include('../partials/dns-backups', { backups: backups, t: t, role: role }) %>
+        </div>
+        <% if (role !== 'readonly') { %>
+        <button class="btn btn-sm btn-primary" type="button" @click="askSave()" :disabled="saving">
+          <i class="ti ti-device-floppy me-1"></i><%= t('dns.saveHosts') %>
+        </button>
+        <% } %>
+      </div>
+    </div>
+    <div class="card-body p-2">
+      <textarea class="form-control font-monospace" rows="16" spellcheck="false" x-ref="hosts"
+                x-model="hosts" <%= role === 'readonly' ? 'readonly' : '' %>><%= hosts %></textarea>
+      <div class="text-secondary small mt-1">
+        <i class="ti ti-info-circle me-1"></i><%= t('dns.hostsHint') %>
+      </div>
     </div>
   </div>
+
+  <!-- DNS 客户端缓存 -->
+  <div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center py-2 gap-2">
+      <h3 class="card-title mb-0"><i class="ti ti-database me-1"></i><%= t('dns.cacheTitle') %></h3>
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <input class="form-control form-control-sm" type="search" style="max-width:220px;"
+               x-model="kw" @input.debounce.400ms="loadCache()" @keydown.enter="loadCache()"
+               placeholder="<%= t('dns.searchPlaceholder') %>">
+        <button class="btn btn-sm btn-outline-secondary" type="button" @click="loadCache()">
+          <i class="ti ti-refresh me-1"></i><%= t('dns.refresh') %>
+        </button>
+        <% if (role !== 'readonly') { %>
+        <button class="btn btn-sm btn-warning" type="button" @click="askFlush()" :disabled="flushing">
+          <i class="ti ti-eraser me-1"></i><%= t('dns.flush') %>
+        </button>
+        <% } %>
+      </div>
+    </div>
+    <!-- 列表区：搜索/刷新/清空后由 htmx.ajax 换片 -->
+    <div id="dns-cache-box">
+      <%- include('../partials/dns-cache', { items: cache, total: cache.length, cacheErr: cacheErr, kw: kw, t: t, role: role, msg: null }) %>
+    </div>
+  </div>
+
+  <!-- 备份内容读取的 HTMX 目标（swap:none，仅取响应体） -->
+  <div id="dns-backup-sink" class="d-none"></div>
+
+  <!-- 通用确认框 -->
+  <div class="modal" x-cloak :class="{ show: confirmOpen }" :style="confirmOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="confirmOpen = false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" x-text="cfTitle"></h5>
+          <button type="button" class="btn-close" @click="confirmOpen = false"></button>
+        </div>
+        <div class="modal-body">
+          <div class="small" x-text="cfBody"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm" @click="confirmOpen = false" x-text="T.cancel"></button>
+          <button type="button" class="btn btn-sm btn-primary" @click="confirmGo()" x-text="T.confirm"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop fade show" x-show="confirmOpen" x-cloak @click="confirmOpen = false"></div>
 </div>
 
-<!-- DNS 客户端缓存 -->
-<div class="card">
-  <div class="card-header d-flex flex-wrap align-items-center py-2 gap-2">
-    <h3 class="card-title mb-0"><i class="ti ti-database me-1"></i><%= t('dns.cacheTitle') %></h3>
-    <div class="ms-auto d-flex align-items-center gap-2">
-      <input id="dns-cache-kw" class="form-control form-control-sm" type="search"
-             placeholder="<%= t('dns.searchPlaceholder') %>" value="<%= kw %>" style="max-width:220px;">
-      <button id="dns-cache-refresh" class="btn btn-sm btn-outline-secondary" type="button">
-        <i class="ti ti-refresh me-1"></i><%= t('dns.refresh') %>
-      </button>
-      <% if (role !== 'readonly') { %>
-      <button id="dns-flush" class="btn btn-sm btn-warning" type="button">
-        <i class="ti ti-eraser me-1"></i><%= t('dns.flush') %>
-      </button>
-      <% } %>
-    </div>
-  </div>
-  <div id="dns-cache-box" hx-get="/dns/cache?kw=<%= encodeURIComponent(kw) %>" hx-trigger="refresh from:body" hx-swap="innerHTML">
-    <%- include('../partials/dns-cache', { items: cache, total: cache.length, cacheErr: cacheErr, kw: kw, t: t, role: role, msg: null }) %>
-  </div>
-</div>
+<script nonce="<%= nonce %>">
+  // 页面组件：状态声明式（x-data），服务端交互统一走 HTMX（htmx.ajax / hx-get）
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('dns-i18n').textContent);
 
-<script>
-  document.addEventListener('DOMContentLoaded', function () {
-    var CSRF = '<%= csrf %>';
+    Alpine.data('dnsPage', function () {
+      return {
+        T: i18n,
+        hosts: '', // init 时从服务端渲染的 textarea 读取，避免内联 JSON 注入
+        kw: '<%= kw %>',
+        saving: false,
+        flushing: false,
 
-    function toastMsg(msg, type) {
-      document.body.dispatchEvent(new CustomEvent('toast', { detail: { message: msg, type: type || 'success' } }));
-    }
+        // 确认框
+        confirmOpen: false,
+        cfTitle: '',
+        cfBody: '',
+        cfYes: null,
+        pendingBackup: '',
 
-    // hosts 保存（全文替换；服务端自动备份）
-    <% if (role !== 'readonly') { %>
-    document.getElementById('dns-hosts-save').addEventListener('click', function () {
-      var btn = this;
-      if (!window.confirm('<%= t("dns.confirmSave") %>')) return;
-      btn.disabled = true;
-      var fd = new URLSearchParams({ content: document.getElementById('dns-hosts-text').value });
-      fetch('/dns/hosts', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-csrf-token': CSRF }, body: fd })
-        .then(function (r) {
-          btn.disabled = false;
-          if (r.ok) return;
-          return r.json().then(function (j) { throw new Error((j.error || '').slice(0, 150)); });
-        })
-        .catch(function (err) { btn.disabled = false; toastMsg(err.message || '<%= t("dns.saveFailed") %>', 'error'); });
+        init: function () {
+          var self = this;
+          // hosts 初值取自服务端渲染的 textarea（init 阶段 $refs 尚未注册，直接查 DOM）
+          var ta = this.$el.querySelector('textarea');
+          if (ta) this.hosts = ta.value;
+          // 备份内容是 JSON：HTMX 以 swap:none 取回，再从 xhr 响应体解析进编辑框
+          // 注意：htmx.ajax 未指定 source 时事件派发在 document.body，须监听 body（挂在组件根上收不到）
+          document.body.addEventListener('htmx:afterRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
+            if (path.indexOf('/dns/backup-content') !== 0) return;
+            var xhr = e.detail.xhr;
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                var j = JSON.parse(xhr.responseText);
+                self.hosts = j.content || '';
+                WRA.showToast(self.T.backupLoaded.replace('{n}', self.pendingBackup), 'info');
+              } catch (err) {
+                WRA.showToast(self.T.backupLoadFailed, 'error');
+              }
+            } else {
+              WRA.showToast(self.T.backupLoadFailed, 'error');
+            }
+          });
+        },
+
+        // ---- 确认框 ----
+        ask: function (title, body, fn) {
+          this.cfTitle = title;
+          this.cfBody = body;
+          this.cfYes = fn;
+          this.confirmOpen = true;
+        },
+        confirmGo: function () {
+          this.confirmOpen = false;
+          var fn = this.cfYes;
+          this.cfYes = null;
+          if (fn) fn();
+        },
+
+        // ---- hosts 保存（全文替换；服务端自动备份 + HX-Trigger toast/refreshBackups）----
+        askSave: function () {
+          var self = this;
+          this.ask(this.T.confirmSave, '', function () {
+            self.saving = true;
+            htmx.ajax('POST', '/dns/hosts', {
+              target: '#dns-backup-sink', swap: 'none', values: { content: self.hosts },
+            }).finally(function () { self.saving = false; });
+          });
+        },
+
+        // ---- 备份内容载入编辑框 ----
+        askLoadBackup: function (name) {
+          var self = this;
+          this.ask(this.T.confirmLoadBackup.replace('{n}', name), name, function () {
+            self.pendingBackup = name;
+            htmx.ajax('GET', '/dns/backup-content?name=' + encodeURIComponent(name), {
+              target: '#dns-backup-sink', swap: 'none',
+            });
+          });
+        },
+
+        // ---- DNS 缓存 ----
+        loadCache: function () {
+          htmx.ajax('GET', '/dns/cache?kw=' + encodeURIComponent(String(this.kw || '').trim()), '#dns-cache-box');
+        },
+        askFlush: function () {
+          var self = this;
+          this.ask(this.T.confirmFlush, '', function () {
+            self.flushing = true;
+            htmx.ajax('POST', '/dns/flush', {
+              target: '#dns-cache-box', swap: 'innerHTML', values: { kw: String(self.kw || '').trim() },
+            }).finally(function () { self.flushing = false; });
+          });
+        },
+      };
     });
-    <% } %>
-
-    // 查看备份内容（加载进编辑框）
-    document.addEventListener('click', function (e) {
-      var link = e.target.closest('[data-dns-restore]');
-      if (!link) return;
-      e.preventDefault();
-      var name = link.getAttribute('data-dns-restore');
-      if (!window.confirm('<%= t("dns.confirmLoadBackup") %>'.replace('{n}', name))) return;
-      fetch('/dns/backup-content?name=' + encodeURIComponent(name), { headers: { 'x-csrf-token': CSRF } })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          document.getElementById('dns-hosts-text').value = j.content || '';
-          toastMsg('<%= t("dns.backupLoaded") %>'.replace('{n}', name), 'info');
-        })
-        .catch(function () { toastMsg('<%= t("dns.backupLoadFailed") %>', 'error'); });
-    });
-
-    // 缓存搜索 / 刷新
-    function cacheUrl() {
-      return '/dns/cache?kw=' + encodeURIComponent(document.getElementById('dns-cache-kw').value.trim());
-    }
-    document.getElementById('dns-cache-refresh').addEventListener('click', function () {
-      document.getElementById('dns-cache-box').setAttribute('hx-get', cacheUrl());
-      htmx.ajax('GET', cacheUrl(), '#dns-cache-box');
-    });
-    document.getElementById('dns-cache-kw').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') {
-        document.getElementById('dns-cache-box').setAttribute('hx-get', cacheUrl());
-        htmx.ajax('GET', cacheUrl(), '#dns-cache-box');
-      }
-    });
-
-    // 清空缓存（服务端返回刷新后的片段）
-    <% if (role !== 'readonly') { %>
-    document.getElementById('dns-flush').addEventListener('click', function () {
-      var btn = this;
-      if (!window.confirm('<%= t("dns.confirmFlush") %>')) return;
-      btn.disabled = true;
-      var fd = new URLSearchParams({ kw: document.getElementById('dns-cache-kw').value.trim() });
-      fetch('/dns/flush', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-csrf-token': CSRF }, body: fd })
-        .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, html: html }; }); })
-        .then(function (res) {
-          btn.disabled = false;
-          if (res.ok) document.getElementById('dns-cache-box').innerHTML = res.html;
-        })
-        .catch(function () { btn.disabled = false; toastMsg('<%= t("dns.flushFailed").replace("{n}", "") %>', 'error'); });
-    });
-    <% } %>
   });
 </script>
 <%- include('../layouts/layout-bottom') %>

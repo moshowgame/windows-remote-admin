@@ -28,9 +28,10 @@
         <td class="text-secondary small"><%= s.since || '—' %></td>
         <% if (role !== 'readonly') { %>
         <td class="text-end">
-          <button type="button" class="btn btn-sm btn-outline-danger smb-closesess"
+          <button type="button" class="btn btn-sm btn-outline-danger"
                   data-id="<%= s.id %>" data-who="<%= s.user %> @ <%= s.client %>"
-                  title="<%= t('smb.closeSession') %>"><i class="ti ti-plug-connected-x"></i></button>
+                  title="<%= t('smb.closeSession') %>"
+                  @click="askCloseSession($el.dataset.id, $el.dataset.who)"><i class="ti ti-plug-connected-x"></i></button>
         </td>
         <% } %>
       </tr>

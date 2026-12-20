@@ -1,0 +1,6 @@
+| 供应链与外带 | Tabler / HTMX / 图标字体全部本地化，运行期零外网请求，收窄供应链攻击与数据外带面 |
+| 传输安全（TLS） | 应用可选择自身终结 HTTPS（`WRA_HTTPS_*`），TLS 下限**硬编码为 TLSv1.2**（代码常量，无任何配置入口可调低，TLS 1.0/1.1 因此无法被协商），仅保留 ECDHE + AEAD 强套件；反代侧模板 `scripts/security/nginx-wra.conf` 同样只放行 TLSv1.2 / TLSv1.3 |
+| HSTS 与 Secure Cookie | 判定「本次请求经 TLS 到达」（应用自身 HTTPS，或受信任反代转发的 `X-Forwarded-Proto`）时，自动下发 `Strict-Transport-Security: max-age=31536000; includeSubDomains` 并给会话 Cookie 追加 `Secure`；明文部署行为与加固前完全一致，不会锁死现有 HTTP 环境 |
+| XSS 防护 | 严格 CSP：`script-src 'self' 'nonce-<每请求随机>'`（**不含 unsafe-inline**），24 处内联脚本逐个携带 nonce；数据块经 `jsonForScript()` 转义 `< > &`，杜绝 `</script>` 提前闭合造成的反射型 XSS |
+| 安全响应头 | `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy/Resource-Policy`、`base-uri 'self'`、`form-action 'self'`、`frame-ancestors 'none'`、`object-src 'none'` |
+| 前端执行面收敛 | htmx 的 eval 通道关闭（`htmx.config.allowEval=false`，`hx-on` / `js:` 前缀误用即报错）；内联 `onclick` 改为事件委托（严格 CSP 会拦截内联事件属性）；CSP 的 `unsafe-eval` 仅保留给 Alpine 标准版构建的表达式求值 |

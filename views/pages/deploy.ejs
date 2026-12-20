@@ -1,4 +1,14 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    rollbackOk: t('deploy.toastRollbackOk'),
+  };
+%>
+<script type="application/json" id="deploy-i18n"><%- jsonForScript(I18N) %></script>
+
+<div x-data="deployPage()"
+     x-effect="document.body.classList.toggle('modal-open', rollbackOpen)">
 
 <div class="page-header d-print-none mb-3">
   <div class="row align-items-center g-2">
@@ -131,7 +141,8 @@
       <div class="card-header py-2 d-flex align-items-center">
         <h3 class="card-title me-2"><i class="ti ti-history me-1"></i><%= t('deploy.backupsTitle') %></h3>
         <% if (role !== 'readonly') { %>
-        <button id="deploy-backups-refresh" class="btn btn-sm btn-outline-secondary ms-auto" type="button">
+        <button class="btn btn-sm btn-outline-secondary ms-auto" type="button"
+                hx-get="/deploy/backups" hx-target="#deploy-backups" hx-swap="innerHTML">
           <i class="ti ti-refresh me-1"></i><%= t('deploy.backupRefresh') %>
         </button>
         <% } %>
@@ -143,101 +154,66 @@
   </div>
 </div>
 
-<!-- 回滚确认框（自管理 modal，JS 提升到 body） -->
-<div class="modal" id="deploy-rollback-modal" tabindex="-1" style="display:none;">
+<!-- 回滚确认框（Alpine 状态驱动；提交走 htmx.ajax，服务端 HX-Trigger 刷新备份列表） -->
+<div class="modal" x-cloak :class="{ show: rollbackOpen }" :style="rollbackOpen ? 'display:block' : 'display:none'"
+     @keydown.escape.window="rollbackOpen = false">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title"><i class="ti ti-arrow-back-up me-1 text-danger"></i><%= t('deploy.rollbackTitle') %></h5>
-        <button type="button" class="btn-close" data-deploy-dismiss></button>
+        <button type="button" class="btn-close" @click="rollbackOpen = false"></button>
       </div>
       <div class="modal-body">
         <p class="mb-2"><%= t('deploy.rollbackMsg') %></p>
-        <pre class="border rounded p-2 font-monospace small text-danger mb-0" id="deploy-rollback-id"></pre>
+        <pre class="border rounded p-2 font-monospace small text-danger mb-0" x-text="backupId"></pre>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn" data-deploy-dismiss><%= t('common.cancel') %></button>
-        <button type="button" class="btn btn-danger" id="deploy-rollback-ok"><%= t('deploy.rollbackConfirmBtn') %></button>
+        <button type="button" class="btn" @click="rollbackOpen = false"><%= t('common.cancel') %></button>
+        <button type="button" class="btn btn-danger" @click="confirmRollback()"><%= t('deploy.rollbackConfirmBtn') %></button>
       </div>
     </div>
   </div>
 </div>
+<div class="modal-backdrop fade show" x-show="rollbackOpen" x-cloak @click="rollbackOpen = false"></div>
+</div>
 
-<script>
-  document.addEventListener('DOMContentLoaded', function () {
-    var CSRF = '<%= csrf %>';
-    var T = {
-      rollbackOk: '<%= t("deploy.toastRollbackOk") %>',
-      rollbackFailed: '<%= t("error.generic") %>'
-    };
+<script nonce="<%= nonce %>">
+  // 页面组件：上传/确认部署是声明式 hx-post；回滚确认框与提交由 Alpine + htmx.ajax 驱动
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('deploy-i18n').textContent);
 
-    function toastMsg(msg, type) {
-      document.body.dispatchEvent(new CustomEvent('toast', { detail: { message: msg, type: type || 'success' } }));
-    }
-    function refreshBackups() {
-      if (window.htmx) htmx.ajax('GET', '/deploy/backups', { target: '#deploy-backups', swap: 'innerHTML' });
-    }
+    Alpine.data('deployPage', function () {
+      return {
+        T: i18n,
+        rollbackOpen: false,
+        backupId: '',
 
-    // 自管理 modal（preview-modal 模式：提升到 body、手动 backdrop/ESC/暗区）
-    var modal = document.getElementById('deploy-rollback-modal');
-    function openModal(el) {
-      el.style.display = 'block';
-      el.classList.add('show');
-      el._bd = document.createElement('div');
-      el._bd.className = 'modal-backdrop fade show';
-      document.body.appendChild(el._bd);
-    }
-    function closeModal(el) {
-      el.style.display = 'none';
-      el.classList.remove('show');
-      if (el._bd) { el._bd.remove(); el._bd = null; }
-    }
-    document.body.appendChild(modal);
-    modal.addEventListener('click', function (e) {
-      if (e.target === modal || e.target.closest('[data-deploy-dismiss]')) closeModal(modal);
+        init: function () {
+          var self = this;
+          // 回滚成功提示（服务端只回 HX-Trigger: wra-refresh-backups，不带 toast）
+          // （htmx.ajax 的发起元素是 document.body，事件向上冒泡，故监听挂在 body 上）
+          document.body.addEventListener('htmx:afterRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
+            if (path.indexOf('/deploy/rollback') !== 0) return;
+            var xhr = e.detail.xhr;
+            if (xhr.status >= 200 && xhr.status < 300) WRA.showToast(self.T.rollbackOk, 'success');
+          });
+        },
+
+        // ---- 回滚确认 ----
+        askRollback: function (id) {
+          this.backupId = id || '';
+          this.rollbackOpen = true;
+        },
+        confirmRollback: function () {
+          if (!this.backupId) return;
+          this.rollbackOpen = false;
+          htmx.ajax('POST', '/deploy/rollback', {
+            target: '#deploy-result', swap: 'innerHTML', values: { backupId: this.backupId },
+          });
+        },
+      };
     });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && modal.classList.contains('show')) closeModal(modal);
-    });
-
-    // 回滚按钮（事件委托：备份列表局部刷新后仍有效）
-    var pendingBackupId = null;
-    document.addEventListener('click', function (e) {
-      var btn = e.target.closest('.deploy-rollback');
-      if (!btn) return;
-      pendingBackupId = btn.getAttribute('data-id');
-      document.getElementById('deploy-rollback-id').textContent = pendingBackupId;
-      openModal(modal);
-    });
-
-    // 确认回滚：fetch 提交，结果片段写入 #deploy-result
-    document.getElementById('deploy-rollback-ok').addEventListener('click', function () {
-      if (!pendingBackupId) return;
-      var body = new URLSearchParams({ backupId: pendingBackupId });
-      fetch('/deploy/rollback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': CSRF },
-        body: body.toString()
-      }).then(function (r) {
-        return r.text().then(function (html) { return { ok: r.ok, html: html }; });
-      }).then(function (res) {
-        closeModal(modal);
-        if (res.ok) {
-          document.getElementById('deploy-result').innerHTML = res.html;
-          toastMsg(T.rollbackOk);
-          refreshBackups();
-        } else {
-          toastMsg(T.rollbackFailed, 'error');
-        }
-      }).catch(function () {
-        closeModal(modal);
-        toastMsg(T.rollbackFailed, 'error');
-      });
-    });
-
-    // 备份手动刷新
-    var refreshBtn = document.getElementById('deploy-backups-refresh');
-    if (refreshBtn) refreshBtn.addEventListener('click', refreshBackups);
   });
 </script>
 

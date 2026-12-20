@@ -44,17 +44,21 @@
         <% if (role !== 'readonly') { %>
         <td class="text-end text-nowrap">
           <button type="button" class="btn btn-sm btn-outline-secondary certs-detail"
-                  data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.detailTitle') %>"><i class="ti ti-info-circle"></i></button>
-          <a href="#" class="btn btn-sm btn-outline-secondary certs-export-cer"
-             data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.exportCer') %>"><i class="ti ti-download"></i></a>
-          <a href="#" class="btn btn-sm btn-outline-secondary certs-export-pem"
-             data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.exportPem') %>"><i class="ti ti-file-text"></i></a>
+                  data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.detailTitle') %>"
+                  @click="openDetail($el.dataset.store, $el.dataset.tp)"><i class="ti ti-info-circle"></i></button>
+          <%# .cer / .pem 为普通下载链接，无需 JS %>
+          <a href="/certs/export/cer?store=<%= store %>&tp=<%= c.tp %>" class="btn btn-sm btn-outline-secondary certs-export-cer"
+             title="<%= t('certs.exportCer') %>"><i class="ti ti-download"></i></a>
+          <a href="/certs/export/pem?store=<%= store %>&tp=<%= c.tp %>" class="btn btn-sm btn-outline-secondary certs-export-pem"
+             title="<%= t('certs.exportPem') %>"><i class="ti ti-file-text"></i></a>
           <% if (c.pk) { %>
           <a href="#" class="btn btn-sm btn-outline-secondary certs-export-pfx"
-             data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.exportPfx') %>"><i class="ti ti-package"></i></a>
+             data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.exportPfx') %>"
+             @click.prevent="askPfx($el.dataset.store, $el.dataset.tp)"><i class="ti ti-package"></i></a>
           <% } %>
           <button type="button" class="btn btn-sm btn-outline-danger certs-del"
-                  data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.delete') %>"><i class="ti ti-trash"></i></button>
+                  data-store="<%= store %>" data-tp="<%= c.tp %>" title="<%= t('certs.delete') %>"
+                  @click="askDelete($el.dataset.store, $el.dataset.tp)"><i class="ti ti-trash"></i></button>
         </td>
         <% } %>
       </tr>

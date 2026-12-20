@@ -1,4 +1,14 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案与只读标记以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    unitLines: t('editor.unitLines'),
+    unitChars: t('editor.unitChars'),
+    savedToast: t('editor.savedToast'),
+    readonly: typeof readonly !== 'undefined' && readonly,
+  };
+%>
+<script type="application/json" id="editor-i18n"><%- jsonForScript(I18N) %></script>
 
 <% if (noFile) { %>
   <div class="page-header d-print-none mb-3">
@@ -13,123 +23,136 @@
     </div>
   </div>
 <% } else { %>
-  <div class="page-header d-print-none mb-3">
-    <div class="row align-items-center g-2">
-      <div class="col">
-        <h2 class="page-title"><i class="ti ti-pencil me-2"></i><%= t('editor.title') %></h2>
-        <div class="text-secondary small font-monospace text-truncate" title="<%= path %>"><%= path %></div>
+  <div x-data="editorPage()" @keydown.window="onKey($event)" @beforeunload.window="onBeforeUnload($event)">
+    <div class="page-header d-print-none mb-3">
+      <div class="row align-items-center g-2">
+        <div class="col">
+          <h2 class="page-title"><i class="ti ti-pencil me-2"></i><%= t('editor.title') %></h2>
+          <div class="text-secondary small font-monospace text-truncate" title="<%= path %>"><%= path %></div>
+        </div>
+        <div class="col-auto d-flex gap-2 align-items-center">
+          <% if (readonly) { %><span class="badge bg-warning-lt"><%= t('editor.readonly') %></span><% } %>
+          <span class="badge bg-secondary-lt"><%= sizeText %></span>
+          <span class="badge bg-secondary-lt d-none d-md-inline"><%= mtimeText %></span>
+          <% /* 快捷返回：文件页每次浏览都会记录最后目录，有记录才显示按钮（x-cloak + x-show 由组件控制） */ %>
+          <a class="btn btn-sm btn-outline-secondary" id="ed-back-files" href="/files"
+             x-cloak x-show="backHref" :href="backHref"
+             title="<%= t('editor.backToFilesTitle') %>">
+            <i class="ti ti-arrow-back-up me-1"></i><%= t('editor.backToFiles') %>
+          </a>
+          <a class="btn btn-sm btn-outline-secondary" href="/files?path=<%= encodeURIComponent(parentDir) %>">
+            <i class="ti ti-folder me-1"></i><%= t('editor.parentDir') %>
+          </a>
+        </div>
       </div>
-      <div class="col-auto d-flex gap-2 align-items-center">
-        <% if (readonly) { %><span class="badge bg-warning-lt"><%= t('editor.readonly') %></span><% } %>
-        <span class="badge bg-secondary-lt"><%= sizeText %></span>
-        <span class="badge bg-secondary-lt d-none d-md-inline"><%= mtimeText %></span>
-        <a class="btn btn-sm btn-outline-secondary d-none" id="ed-back-files" href="/files"
-           title="<%= t('editor.backToFilesTitle') %>">
-          <i class="ti ti-arrow-back-up me-1"></i><%= t('editor.backToFiles') %>
-        </a>
-        <a class="btn btn-sm btn-outline-secondary" href="/files?path=<%= encodeURIComponent(parentDir) %>">
-          <i class="ti ti-folder me-1"></i><%= t('editor.parentDir') %>
+    </div>
+
+    <div class="card">
+      <div class="card-body p-2">
+        <div class="ed-wrap">
+          <div id="ed-nums" x-ref="nums" class="ed-nums" aria-hidden="true" x-text="numsText"></div>
+          <textarea id="ed-input" x-ref="input" class="ed-input" name="content" spellcheck="false" autocomplete="off"
+                    @input="onInput()" @scroll="syncScroll()"
+                    <%= readonly ? 'readonly' : '' %>><%= content %></textarea>
+        </div>
+        <div class="d-flex align-items-center gap-2 mt-2 small text-secondary">
+          <span id="ed-status" x-text="statusText"></span>
+          <span class="ms-auto d-none d-md-inline"><%= t('editor.ctrlHint') %></span>
+        </div>
+      </div>
+      <div class="card-footer d-flex gap-2">
+        <form id="ed-save-form" x-ref="form" hx-post="/editor/save" hx-include="#ed-input" hx-swap="none">
+          <input type="hidden" name="path" value="<%= path %>">
+          <input type="hidden" name="readonly" value="<%= readonly ? '1' : '0' %>">
+          <button type="submit" class="btn btn-primary btn-sm" <%= readonly ? 'disabled' : '' %>>
+            <i class="ti ti-device-floppy me-1"></i><%= t('editor.saveWithBackup') %>
+          </button>
+        </form>
+        <a class="btn btn-outline-secondary btn-sm" href="/editor?path=<%= encodeURIComponent(path) %><%= readonly ? '' : '&readonly=1' %>">
+          <i class="ti <%= readonly ? 'ti-pencil' : 'ti-eye-off' %> me-1"></i><%= readonly ? t('editor.switchEdit') : t('editor.switchReadonly') %>
         </a>
       </div>
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-body p-2">
-      <div class="ed-wrap">
-        <div id="ed-nums" class="ed-nums" aria-hidden="true"></div>
-        <textarea id="ed-input" class="ed-input" name="content" spellcheck="false" autocomplete="off"
-                  <%= readonly ? 'readonly' : '' %>><%= content %></textarea>
-      </div>
-      <div class="d-flex align-items-center gap-2 mt-2 small text-secondary">
-        <span id="ed-status"></span>
-        <span class="ms-auto d-none d-md-inline"><%= t('editor.ctrlHint') %></span>
-      </div>
-    </div>
-    <div class="card-footer d-flex gap-2">
-      <form id="ed-save-form" hx-post="/editor/save" hx-include="#ed-input" hx-swap="none">
-        <input type="hidden" name="path" value="<%= path %>">
-        <input type="hidden" name="readonly" value="<%= readonly ? '1' : '0' %>">
-        <button type="submit" class="btn btn-primary btn-sm" <%= readonly ? 'disabled' : '' %>>
-          <i class="ti ti-device-floppy me-1"></i><%= t('editor.saveWithBackup') %>
-        </button>
-      </form>
-      <a class="btn btn-outline-secondary btn-sm" href="/editor?path=<%= encodeURIComponent(path) %><%= readonly ? '' : '&readonly=1' %>">
-        <i class="ti <%= readonly ? 'ti-pencil' : 'ti-eye-off' %> me-1"></i><%= readonly ? t('editor.switchEdit') : t('editor.switchReadonly') %>
-      </a>
-    </div>
-  </div>
+  <script nonce="<%= nonce %>">
+    // 页面组件：行号列 / 状态栏 / 脏检查 / Ctrl+S 全部声明式（x-data），保存走表单 hx-post
+    document.addEventListener('alpine:init', function () {
+      var cfg = JSON.parse(document.getElementById('editor-i18n').textContent);
 
-  <script>
-    /* 编辑器交互：行号列 / 状态栏 / 脏检查 / Ctrl+S */
-    (function () {
-      'use strict';
-      var readonly = <%= readonly ? 'true' : 'false' %>;
-      var ta = document.getElementById('ed-input');
-      var nums = document.getElementById('ed-nums');
-      var status = document.getElementById('ed-status');
-      var form = document.getElementById('ed-save-form');
-      var dirty = false;
+      Alpine.data('editorPage', function () {
+        return {
+          T: cfg,
+          readonly: !!cfg.readonly,
+          dirty: false,
+          numsText: '',
+          statusText: '',
+          backHref: '',
 
-      /* 快捷返回：文件页每次浏览都会记录最后目录，有记录才显示按钮 */
-      (function () {
-        var last = '';
-        try { last = localStorage.getItem('wra_files_last_dir') || ''; } catch (e) { /* 忽略 */ }
-        var back = document.getElementById('ed-back-files');
-        if (!back) return;
-        if (last) {
-          back.href = '/files?path=' + encodeURIComponent(last);
-          back.classList.remove('d-none');
-        }
-      })();
+          init: function () {
+            var self = this;
+            // 快捷返回：文件页每次浏览都会记录最后目录，有记录才显示按钮
+            var last = '';
+            try { last = localStorage.getItem('wra_files_last_dir') || ''; } catch (e) { /* 忽略 */ }
+            if (last) this.backHref = '/files?path=' + encodeURIComponent(last);
 
-      function fmtSize(n) {
-        if (n < 1024) return n + ' B';
-        var u = ['KB', 'MB', 'GB'], i = 0, v = n / 1024;
-        while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-        return v.toFixed(1) + ' ' + u[i];
-      }
+            // 保存成功：清脏标记 + toast（服务端返回空响应体）
+            if (this.$refs.form) {
+              this.$refs.form.addEventListener('htmx:afterRequest', function (e) {
+                if (e.detail.successful) {
+                  self.dirty = false;
+                  WRA.showToast(self.T.savedToast);
+                }
+              });
+            }
+            this.refresh();
+          },
 
-      function refresh() {
-        var lines = ta.value.split('\n').length;
-        var arr = [];
-        for (var i = 1; i <= lines; i++) arr.push(i);
-        nums.textContent = arr.join('\n');
-        status.textContent = lines + ' <%= t("editor.unitLines") %> · ' + ta.value.length + ' <%= t("editor.unitChars") %> · ' + fmtSize(new Blob([ta.value]).size);
-        nums.scrollTop = ta.scrollTop;
-      }
+          fmtSize: function (n) {
+            if (n < 1024) return n + ' B';
+            var u = ['KB', 'MB', 'GB'], i = 0, v = n / 1024;
+            while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+            return v.toFixed(1) + ' ' + u[i];
+          },
 
-      ta.addEventListener('input', function () {
-        dirty = true;
-        refresh();
-      });
-      ta.addEventListener('scroll', function () { nums.scrollTop = ta.scrollTop; });
+          // 行号列 + 状态栏刷新（行号与文本区同步滚动）
+          refresh: function () {
+            var ta = this.$refs.input;
+            if (!ta) return;
+            var lines = ta.value.split('\n').length;
+            var arr = [];
+            for (var i = 1; i <= lines; i++) arr.push(i);
+            this.numsText = arr.join('\n');
+            this.statusText = lines + ' ' + this.T.unitLines + ' · ' + ta.value.length + ' ' +
+              this.T.unitChars + ' · ' + this.fmtSize(new Blob([ta.value]).size);
+            this.syncScroll();
+          },
+          syncScroll: function () {
+            if (this.$refs.nums && this.$refs.input) this.$refs.nums.scrollTop = this.$refs.input.scrollTop;
+          },
 
-      window.addEventListener('beforeunload', function (e) {
-        if (dirty && !readonly) { e.preventDefault(); e.returnValue = ''; }
-      });
+          onInput: function () {
+            this.dirty = true;
+            this.refresh();
+          },
 
-      if (form) {
-        form.addEventListener('htmx:afterRequest', function (e) {
-          if (e.detail.successful) {
-            dirty = false;
-            WRA.showToast('<%= t("editor.savedToast") %>');
-          }
-        });
-      }
+          // 未保存离开确认
+          onBeforeUnload: function (e) {
+            if (this.dirty && !this.readonly) { e.preventDefault(); e.returnValue = ''; }
+          },
 
-      document.addEventListener('keydown', function (e) {
-        if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
-          e.preventDefault();
-          if (!readonly && form) {
+          // Ctrl+S / Cmd+S 保存
+          onKey: function (e) {
+            if (!((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S'))) return;
+            e.preventDefault();
+            var form = this.$refs.form;
+            if (this.readonly || !form) return;
             if (form.requestSubmit) form.requestSubmit();
             else htmx.trigger(form, 'submit');
-          }
-        }
+          },
+        };
       });
-
-      refresh();
-    })();
+    });
   </script>
 <% } %>
 

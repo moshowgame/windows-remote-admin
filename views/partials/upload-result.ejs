@@ -2,19 +2,23 @@
 <div class="alert alert-icon alert-info d-flex align-items-start mb-3" role="alert">
   <i class="ti ti-upload fs-2 me-2"></i>
   <div class="flex-grow-1">
-    <strong><%= t('files.uploadDone') %></strong><%= t('files.uploadOkCount').replace('{n}', okCount) %><%= failCount > 0 ? t('files.uploadFailCount').replace('{n}', failCount) : '' %>
+    <strong><%= t('files.uploadDone') %></strong><%= t('files.uploadOkCount').replace('{n}', okCount) %><%= failCount > 0 ? t('files.uploadFailCount').replace('{n}', failCount) : '' %><%= skipCount > 0 ? t('files.uploadSkipCount').replace('{n}', skipCount) : '' %>
     <ul class="small mb-0 mt-1 ps-3">
       <% for (const r of uploaded) { %>
-        <li class="<%= r.ok ? '' : 'text-danger' %>">
+        <li class="<%= r.skipped ? 'text-secondary' : (r.ok ? '' : 'text-danger') %>">
+          <% if (r.skipped) { %>
+            <i class="ti ti-circle-minus text-secondary me-1"></i><%= r.name %><span class="text-secondary ms-1">(<%= t('files.skipped') %>)</span>
+          <% } else { %>
           <i class="ti <%= r.ok ? 'ti-circle-check text-success' : 'ti-circle-x text-danger' %> me-1"></i>
           <%= r.name %><%= r.ok ? t('files.uploadSizeWrap').replace('{s}', r.sizeText) : t('files.uploadNoteSep') + r.note %>
           <% if (r.ok && r.overwritten) { %><span class="badge bg-orange-lt ms-1"><%= t('files.overwritten') %></span><% } %>
           <% if (r.ok && r.renamed && r.savedAs) { %><span class="text-secondary ms-1">→ <%= r.savedAs %></span><% } %>
+          <% } %>
         </li>
       <% } %>
     </ul>
   </div>
-  <button type="button" class="btn btn-sm btn-ghost-secondary ms-2" onclick="document.getElementById('upload-result-region').innerHTML=''">
+  <button type="button" class="btn btn-sm btn-ghost-secondary ms-2" @click="uploadResultOn = false" title="<%= t('files.dismiss') %>">
     <i class="ti ti-x"></i>
   </button>
 </div>

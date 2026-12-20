@@ -1,352 +1,698 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入一次，避免在 JS 字符串里做 HTML 转义/内插
+  const I18N = {
+    selectedCount: t('files.selectedCount'),
+    selectionSummary: t('files.selectionSummary'),
+    clearSelection: t('files.clearSelection'),
+    filterNoMatch: t('files.filterNoMatch'),
+    clearFilter: t('files.clearFilter'),
+    batchDeleteTitle: t('files.batchDeleteTitle'),
+    batchDeleteSummary: t('files.batchDeleteSummary'),
+    batchDeleteFoldersHint: t('files.batchDeleteFoldersHint'),
+    batchDeleteInputLabel: t('files.batchDeleteInputLabel'),
+    taskCenter: t('files.taskCenter'),
+    taskRunning: t('files.taskRunning'),
+    uploading: t('files.uploading'),
+    uploadingPct: t('files.uploadingPct'),
+    noFavs: t('files.noFavs'),
+    removeFav: t('files.removeFav'),
+    favorited: t('files.favorited'),
+    fav: t('files.fav'),
+    unfavorited: t('files.unfavorited'),
+    favoritedDir: t('files.favoritedDir'),
+    dropHere: t('files.dropHere'),
+    dropTooMany: t('files.dropTooMany'),
+    filterPh: t('files.filterPh'),
+    compressConfirmTitle: t('files.compressConfirmTitle'),
+    compressConfirmMsg: t('files.compressConfirmMsg'),
+    zipDlConfirmTitle: t('files.zipDlConfirmTitle'),
+    zipDlConfirmMsg: t('files.zipDlConfirmMsg'),
+    deleteSelTitle: t('files.deleteSelTitle'),
+    deleteSelMsg: t('files.deleteSelMsg'),
+    confirmMore: t('files.confirmMore'),
+    previewMax: t('files.previewMax'),
+    previewRestore: t('files.previewRestore'),
+    confirmActionMsg: t('files.confirmActionMsg'),
+    enterDir: t('files.enterDir'),
+    preview: t('files.preview'),
+    previewFailed: t('files.previewFailed'),
+    previewNetError: t('files.previewNetError'),
+    loadingPreview: t('files.loadingPreview'),
+    findInPage: t('files.findInPage'),
+    prevMatch: t('files.prevMatch'),
+    nextMatch: t('files.nextMatch'),
+    matchCount: t('files.matchCount'),
+    noMatches: t('files.noMatches'),
+    wrapLines: t('files.wrapLines'),
+    fontSmaller: t('files.fontSmaller'),
+    fontLarger: t('files.fontLarger'),
+    copyPage: t('files.copyPage'),
+    copied: t('files.copied'),
+    goToPage: t('files.goToPage'),
+    pageInputLabel: t('files.pageInputLabel'),
+    imageZoomIn: t('files.imageZoomIn'),
+    imageZoomOut: t('files.imageZoomOut'),
+    imageRotate: t('files.imageRotate'),
+    imageFit: t('files.imageFit'),
+    zipFilterPh: t('files.zipFilterPh'),
+    zipNoMatch: t('files.zipNoMatch'),
+    download: t('files.download'),
+    extract: t('files.extract'),
+    compress: t('files.compress'),
+    edit: t('files.edit'),
+    logs: t('nav.logs'),
+    moreActions: t('files.moreActions'),
+    moreActionsFor: t('files.moreActionsFor'),
+    infoPreview: t('files.infoPreview'),
+    rename: t('files.rename'),
+    deleteLabel: t('common.delete'),
+    taskShowInFolder: t('files.taskShowInFolder'),
+    taskCopyPath: t('files.taskCopyPath'),
+    copyFailed: t('files.taskCopyFailed'),
+    keyboardHint: t('files.keyboardHint'),
+    uploadConflictTitle: t('files.uploadConflictTitle'),
+    uploadConflictIntro: t('files.uploadConflictIntro'),
+    uploadConflictRename: t('files.uploadConflictRename'),
+    uploadConflictOverwrite: t('files.uploadConflictOverwrite'),
+    uploadConflictSkip: t('files.uploadConflictSkip'),
+    uploadConflictContinue: t('files.uploadConflictContinue'),
+    uploadConflictCheckFailed: t('files.uploadConflictCheckFailed'),
+    uploadChecking: t('files.uploadChecking'),
+  };
+%>
+<script type="application/json" id="files-i18n"><%- jsonForScript(I18N) %></script>
 
-<div class="page-header d-print-none mb-3">
-  <div class="row align-items-center g-2">
-    <div class="col">
-      <h2 class="page-title"><i class="ti ti-folder me-2"></i><%= t('files.title') %></h2>
-    </div>
-    <div class="col-auto text-secondary small">
-      <%= t('files.uploadLimit') %> <%= uploadMaxMb %>MB · <%= t('files.extractLimit') %> <%= extractMaxMb %>MB / <%= extractMaxFiles %> <%= t('files.itemsUnit') %><%= whitelistOn ? ' · ' + t('files.whitelistMode') : '' %>
+<div x-data="filesPage()"
+     x-effect="document.body.classList.toggle('modal-open', mkdirOpen || renameOpen || delOpen || batchDeleteOpen || conflictOpen)">
+
+  <div class="page-header d-print-none mb-3">
+    <div class="row align-items-center g-2">
+      <div class="col">
+        <h2 class="page-title"><i class="ti ti-folder me-2"></i><%= t('files.title') %></h2>
+      </div>
+      <div class="col-auto text-secondary small">
+        <%= t('files.uploadLimit') %> <%= uploadMaxMb %>MB · <%= t('files.extractLimit') %> <%= extractMaxMb %>MB / <%= extractMaxFiles %> <%= t('files.itemsUnit') %><%= whitelistOn ? ' · ' + t('files.whitelistMode') : '' %>
+      </div>
     </div>
   </div>
-</div>
 
-<div id="upload-result-region"></div>
+  <%# 上传结果区（服务端片段换入；显隐由上传状态驱动，可手动关闭） %>
+  <div id="upload-result-region" x-show="uploadResultOn"></div>
 
-<div class="row g-3">
-  <div class="col-lg-9">
-    <div id="file-main">
-      <%- include('../partials/file-card') %>
+  <div class="row g-3">
+    <div class="col-lg-9">
+      <%# 拖拽上传热区（Alpine 事件；只读账号仅高亮逻辑被跳过） %>
+      <div id="file-main"
+           :title="isReadonly ? null : T.dropHere"
+           :class="dropHover ? 'wra-dropzone' : ''"
+           @dragenter.prevent="dropEnter()"
+           @dragover.prevent
+           @dragleave="dropLeave()"
+           @drop.prevent="dropFiles($event)">
+        <%- include('../partials/file-card') %>
+      </div>
     </div>
-    <div class="mt-3" id="task-panel"
-         hx-ext="sse" sse-connect="/files/tasks/stream" sse-swap="task-progress" hx-swap="innerHTML">
-      <div class="text-secondary small px-1"><%= t('files.noTasks') %></div>
-    </div>
-  </div>
 
-  <div class="col-lg-3">
-    <div class="card mb-3">
-      <div class="card-header">
-        <h3 class="card-title"><i class="ti ti-bookmarks me-1"></i><%= t('files.quickAccess') %></h3>
-      </div>
-      <ul class="list-group list-group-flush">
-        <% for (const qa of quickAccess) { %>
-          <li class="list-group-item px-2 py-1">
-            <a href="#" class="text-decoration-none d-block text-truncate" title="<%= qa.path %>"
-               hx-post="/files/browse" hx-vals="<%= JSON.stringify({ path: qa.path }) %>" hx-swap="none">
-              <i class="ti ti-folder me-1 text-warning"></i><%= qa.label || qa.path %>
-            </a>
-          </li>
-        <% } %>
-      </ul>
-    </div>
-    <div class="card mb-3">
-      <div class="card-header">
-        <h3 class="card-title"><i class="ti ti-star me-1"></i><%= t('files.favorites') %></h3>
-      </div>
-      <ul class="list-group list-group-flush" id="fav-list"></ul>
-    </div>
-    <div id="recent-panel">
-      <%- include('../partials/recent-list') %>
-    </div>
-  </div>
-</div>
-
-<%# 新建文件夹 %>
-<div class="modal modal-blur fade" id="modal-mkdir" tabindex="-1" role="dialog">
-  <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
-    <form class="modal-content" id="mkdir-form" hx-post="/files/mkdir" hx-swap="none">
-      <input type="hidden" name="path">
-      <input type="hidden" name="sort">
-      <input type="hidden" name="order">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="ti ti-folder-plus me-1"></i><%= t('files.newFolder') %></h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<%= t('common.close') %>"></button>
-      </div>
-      <div class="modal-body">
-        <label class="form-label"><%= t('files.folderName') %></label>
-        <input name="name" class="form-control" required maxlength="200" placeholder="<%= t('files.folderNamePh') %>">
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><%= t('common.cancel') %></button>
-        <button type="submit" class="btn btn-primary"><%= t('files.create') %></button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<%# 重命名 %>
-<div class="modal modal-blur fade" id="modal-rename" tabindex="-1" role="dialog">
-  <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
-    <form class="modal-content" id="rename-form" hx-post="/files/rename" hx-swap="none">
-      <input type="hidden" name="path">
-      <input type="hidden" name="sort">
-      <input type="hidden" name="order">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="ti ti-edit me-1"></i><%= t('files.rename') %></h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<%= t('common.close') %>"></button>
-      </div>
-      <div class="modal-body">
-        <label class="form-label"><%= t('files.newName') %></label>
-        <input name="name" class="form-control" required maxlength="200">
-        <div class="small text-secondary mt-1 text-truncate" id="rename-old"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><%= t('common.cancel') %></button>
-        <button type="submit" class="btn btn-primary"><%= t('files.ok') %></button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<%# 删除确认（目录需输名） %>
-<div class="modal modal-blur fade" id="modal-delete" tabindex="-1" role="dialog">
-  <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
-    <form class="modal-content" id="delete-form" hx-post="/files/delete" hx-swap="none">
-      <input type="hidden" name="path">
-      <input type="hidden" name="sort">
-      <input type="hidden" name="order">
-      <div class="modal-header">
-        <h5 class="modal-title text-danger"><i class="ti ti-trash me-1"></i><%= t('files.deleteTitle') %></h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<%= t('common.close') %>"></button>
-      </div>
-      <div class="modal-body">
-        <p class="mb-2"><%= t('files.deleteAsk') %><strong class="text-break" id="del-name"></strong><%= t('files.deleteIrreversible') %></p>
-        <div id="del-confirm-block" class="d-none">
-          <label class="form-label small text-danger"><%= t('files.deleteDirHint') %></label>
-          <input id="del-confirm-input" name="confirmName" class="form-control" autocomplete="off" spellcheck="false">
+    <div class="col-lg-3">
+      <div class="card mb-3">
+        <div class="card-header">
+          <h3 class="card-title"><i class="ti ti-bookmarks me-1"></i><%= t('files.quickAccess') %></h3>
         </div>
+        <ul class="list-group list-group-flush">
+          <% for (const qa of quickAccess) { %>
+            <li class="list-group-item px-2 py-1">
+              <a href="#" class="text-decoration-none d-block text-truncate" title="<%= qa.path %>"
+                 data-path="<%= qa.path %>" @click.prevent="goPath($el.dataset.path)">
+                <i class="ti ti-folder me-1 text-warning"></i><%= qa.label || qa.path %>
+              </a>
+            </li>
+          <% } %>
+        </ul>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><%= t('common.cancel') %></button>
-        <button type="submit" id="del-confirm-btn" class="btn btn-danger" disabled>
-          <i class="ti ti-trash me-1"></i><%= t('common.delete') %>
-        </button>
+      <div class="card mb-3">
+        <div class="card-header">
+          <h3 class="card-title"><i class="ti ti-star me-1"></i><%= t('files.favorites') %></h3>
+        </div>
+        <%# 收藏列表（localStorage，Alpine x-for 渲染） %>
+        <ul class="list-group list-group-flush" id="fav-list">
+          <li class="list-group-item text-secondary small" x-show="!favs.length" x-text="T.noFavs"></li>
+          <template x-for="f in favs" :key="f.path">
+            <li class="list-group-item d-flex align-items-center px-2 py-1">
+              <a href="#" class="flex-grow-1 text-truncate text-decoration-none" :title="f.path" @click.prevent="goPath(f.path)">
+                <i class="ti ti-star text-warning me-1"></i><span x-text="f.name"></span>
+              </a>
+              <a href="#" class="ms-2 text-secondary" :title="T.removeFav" @click.prevent="removeFav(f.path)"><i class="ti ti-x"></i></a>
+            </li>
+          </template>
+        </ul>
       </div>
-    </form>
-  </div>
-</div>
-
-<%# 预览模态（自管控制器：显示/遮罩/ESC 由页面脚本全权管理，不走 Bootstrap data-api；
-    打开时 JS 会把它提升为 body 直接子节点，避免 .page 层叠上下文把模态压到遮罩之下） %>
-<div class="modal modal-blur fade" id="preview-modal" tabindex="-1" role="dialog" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title text-truncate"><i class="ti ti-eye me-1"></i><span id="preview-title"><%= t('files.preview') %></span></h5>
-        <button type="button" class="btn-close" data-preview-close aria-label="<%= t('common.close') %>"></button>
-      </div>
-      <div class="modal-body" id="preview-body"></div>
-    </div>
-  </div>
-</div>
-
-<%# 压缩选中（隐藏表单，由 JS 动态填充 paths） %>
-<form id="compress-form" hx-post="/files/compress" hx-swap="none"></form>
-
-<%# 压缩/打包确认模态（自管理控制器：显示/遮罩/ESC 全由页面脚本管理，同 preview-modal；
-    打开时提升为 body 直接子节点，避免 .page 层叠上下文埋住模态） %>
-<div class="modal modal-blur fade" id="confirm-zip-modal" tabindex="-1" role="dialog" aria-hidden="true">
-  <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="ti ti-file-zip me-1"></i><span id="confirm-zip-title"></span></h5>
-        <button type="button" class="btn-close" data-confirm-zip-close aria-label="<%= t('common.close') %>"></button>
-      </div>
-      <div class="modal-body">
-        <p class="mb-1" id="confirm-zip-msg"></p>
-        <div class="small text-secondary text-break" id="confirm-zip-items"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-confirm-zip-close><%= t('common.cancel') %></button>
-        <button type="button" id="confirm-zip-btn" class="btn btn-primary"><%= t('files.ok') %></button>
+      <div id="recent-panel">
+        <%- include('../partials/recent-list') %>
       </div>
     </div>
   </div>
+
+  <%# 新建文件夹（Alpine 自管：显示/遮罩/ESC；提交走 htmx 表单） %>
+  <div class="modal" x-cloak :class="{ show: mkdirOpen }" :style="mkdirOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="closeMkdir()" @click.self="closeMkdir()">
+    <div class="modal-dialog modal-sm modal-dialog-centered" role="dialog" aria-modal="true" aria-labelledby="mkdir-title">
+      <form class="modal-content" id="mkdir-form" hx-post="/files/mkdir" hx-swap="none">
+        <input type="hidden" name="path" :value="curDir">
+        <input type="hidden" name="sort" :value="curSort">
+        <input type="hidden" name="order" :value="curOrder">
+        <div class="modal-header">
+          <h5 class="modal-title" id="mkdir-title"><i class="ti ti-folder-plus me-1"></i><%= t('files.newFolder') %></h5>
+          <button type="button" class="btn-close" @click="closeMkdir()" aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label"><%= t('files.folderName') %></label>
+          <input id="mkdir-name" name="name" class="form-control" required maxlength="200" placeholder="<%= t('files.folderNamePh') %>" x-model="mkdirName">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="closeMkdir()"><%= t('common.cancel') %></button>
+          <button type="submit" class="btn btn-primary"><%= t('files.create') %></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <%# 重命名（Alpine 自管；按钮带 data-*，打开时读入） %>
+  <div class="modal" x-cloak :class="{ show: renameOpen }" :style="renameOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="closeRename()" @click.self="closeRename()">
+    <div class="modal-dialog modal-sm modal-dialog-centered" role="dialog" aria-modal="true" aria-labelledby="rename-title">
+      <form class="modal-content" id="rename-form" hx-post="/files/rename" hx-swap="none">
+        <input type="hidden" name="path" :value="renamePath">
+        <input type="hidden" name="sort" :value="curSort">
+        <input type="hidden" name="order" :value="curOrder">
+        <div class="modal-header">
+          <h5 class="modal-title" id="rename-title"><i class="ti ti-edit me-1"></i><%= t('files.rename') %></h5>
+          <button type="button" class="btn-close" @click="closeRename()" aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label"><%= t('files.newName') %></label>
+          <input id="rename-name" name="name" class="form-control" required maxlength="200" x-model="renameName">
+          <div class="small text-secondary mt-1 text-truncate"><%= t('files.originalName') %><span x-text="renameOld"></span></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="closeRename()"><%= t('common.cancel') %></button>
+          <button type="submit" class="btn btn-primary"><%= t('files.ok') %></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <%# 删除确认（目录需输名；Alpine 自管 + 表单按钮按输入联动禁用） %>
+  <div class="modal" x-cloak :class="{ show: delOpen }" :style="delOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="closeDelete()" @click.self="closeDelete()">
+    <div class="modal-dialog modal-sm modal-dialog-centered" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+      <form class="modal-content" id="delete-form" hx-post="/files/delete" hx-swap="none">
+        <input type="hidden" name="path" :value="delPath">
+        <input type="hidden" name="sort" :value="curSort">
+        <input type="hidden" name="order" :value="curOrder">
+        <div class="modal-header">
+          <h5 class="modal-title text-danger" id="delete-title"><i class="ti ti-trash me-1"></i><%= t('files.deleteTitle') %></h5>
+          <button type="button" class="btn-close" @click="closeDelete()" aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2"><%= t('files.deleteAsk') %><strong class="text-break" x-text="delName"></strong><%= t('files.deleteIrreversible') %></p>
+          <div x-show="delIsDir">
+            <label class="form-label small text-danger"><%= t('files.deleteDirHint') %></label>
+            <input id="delete-confirm-name" name="confirmName" class="form-control" autocomplete="off" spellcheck="false" x-model="delConfirmName">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="closeDelete()"><%= t('common.cancel') %></button>
+          <button type="submit" id="delete-submit" class="btn btn-danger" :disabled="delIsDir && delConfirmName.trim() !== delName.trim()">
+            <i class="ti ti-trash me-1"></i><%= t('common.delete') %>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <%# 批量删除确认（Alpine 自管；包含文件夹时必须输入 DELETE） %>
+  <div class="modal" x-cloak :class="{ show: batchDeleteOpen }" :style="batchDeleteOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="closeBatchDelete()" @click.self="closeBatchDelete()">
+    <div class="modal-dialog modal-dialog-centered" role="dialog" aria-modal="true" aria-labelledby="batch-delete-title">
+      <form class="modal-content" id="batch-delete-form" @submit.prevent="confirmBatchDelete()">
+        <div class="modal-header">
+          <h5 class="modal-title text-danger" id="batch-delete-title"><i class="ti ti-trash me-1"></i><span x-text="T.batchDeleteTitle"></span></h5>
+          <button type="button" class="btn-close" @click="closeBatchDelete()" aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2" x-text="T.batchDeleteSummary.replace('{dirs}', selectedFolderCount).replace('{files}', selectedFileCount)"></p>
+          <ul class="list-unstyled small mb-3" aria-label="<%= t('files.deleteSelected') %>">
+            <template x-for="it in batchDeletePreview" :key="it.path">
+              <li class="d-flex align-items-center gap-1 text-truncate" :title="it.path">
+                <i class="ti flex-shrink-0" :class="it.isDirectory ? 'ti-folder text-warning' : 'ti-file text-secondary'"></i>
+                <span class="text-truncate" x-text="it.name"></span>
+              </li>
+            </template>
+            <li class="text-secondary" x-show="sel.length > batchDeletePreview.length"
+                x-text="T.confirmMore.replace('{n}', sel.length - batchDeletePreview.length)"></li>
+          </ul>
+          <div x-show="deleteNeedsWord">
+            <label class="form-label small text-danger" for="batch-delete-word" x-text="T.batchDeleteFoldersHint"></label>
+            <input id="batch-delete-word" type="text" class="form-control" autocomplete="off" spellcheck="false"
+                   x-model="batchDeleteWord" :aria-label="T.batchDeleteInputLabel">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="closeBatchDelete()"><%= t('common.cancel') %></button>
+          <button type="submit" id="batch-delete-submit" class="btn btn-danger"
+                  :disabled="deleteNeedsWord && batchDeleteWord.trim() !== 'DELETE'">
+            <i class="ti ti-trash me-1"></i><%= t('common.delete') %>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <%# 上传冲突：先核对同名文件，再让用户选择保留两者/覆盖/跳过 %>
+  <div class="modal" x-cloak :class="{ show: conflictOpen }" :style="conflictOpen ? 'display:block' : 'display:none'"
+       @keydown.escape.window="cancelUploadConflict()" @click.self="cancelUploadConflict()">
+    <div class="modal-dialog modal-dialog-centered" role="dialog" aria-modal="true" aria-labelledby="upload-conflict-title">
+      <form class="modal-content" id="upload-conflict-form" @submit.prevent="confirmUploadConflict()">
+        <div class="modal-header">
+          <h5 class="modal-title" id="upload-conflict-title"><i class="ti ti-alert-triangle text-warning me-1"></i><span x-text="T.uploadConflictTitle"></span></h5>
+          <button type="button" class="btn-close" @click="cancelUploadConflict()" aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2" x-text="T.uploadConflictIntro"></p>
+          <ul class="list-unstyled small mb-3 wra-conflict-list" aria-label="<%= t('files.uploadConflictTitle') %>">
+            <template x-for="name in conflictNames" :key="name">
+              <li class="d-flex align-items-center gap-1 text-truncate" :title="name">
+                <i class="ti ti-file-alert text-warning flex-shrink-0"></i><span class="text-truncate" x-text="name"></span>
+              </li>
+            </template>
+          </ul>
+          <div class="d-grid gap-2">
+            <label class="wra-conflict-choice">
+              <input type="radio" class="form-check-input mt-0" name="upload-conflict-choice" value="rename" x-model="conflictPolicy">
+              <span><strong x-text="T.uploadConflictRename"></strong></span>
+            </label>
+            <label class="wra-conflict-choice">
+              <input type="radio" class="form-check-input mt-0" name="upload-conflict-choice" value="overwrite" x-model="conflictPolicy">
+              <span><strong x-text="T.uploadConflictOverwrite"></strong></span>
+            </label>
+            <label class="wra-conflict-choice">
+              <input type="radio" class="form-check-input mt-0" name="upload-conflict-choice" value="skip" x-model="conflictPolicy">
+              <span><strong x-text="T.uploadConflictSkip"></strong></span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="cancelUploadConflict()"><%= t('common.cancel') %></button>
+          <button type="submit" id="upload-conflict-continue" class="btn btn-primary">
+            <i class="ti ti-upload me-1"></i><span x-text="T.uploadConflictContinue"></span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <%# 预览模态（自管控制器：显示/遮罩/ESC 由页面脚本全权管理，不走 Bootstrap data-api；
+      打开时 JS 会把它提升为 body 直接子节点，避免 .page 层叠上下文把模态压到遮罩之下） %>
+  <div class="modal modal-blur fade" id="preview-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" role="document">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title text-truncate"><i class="ti ti-eye me-1"></i><span id="preview-title"><%= t('files.preview') %></span></h5>
+          <span id="preview-header-actions" class="d-flex align-items-center gap-1 ms-auto me-1 flex-shrink-0"></span>
+          <button type="button" class="btn btn-sm btn-icon me-2" data-preview-max
+                  title="<%= t('files.previewMax') %>" aria-label="<%= t('files.previewMax') %>">
+            <i class="ti ti-arrows-maximize"></i>
+          </button>
+          <button type="button" class="btn-close" data-preview-close aria-label="<%= t('common.close') %>"></button>
+        </div>
+        <div class="modal-body" id="preview-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <%# 单一行操作菜单：固定在视口坐标，不放进表格滚动容器；打开后由 Alpine 处理定位、焦点与关闭 %>
+  <div class="wra-row-menu" x-ref="rowMenu" x-cloak x-show="menuItem" role="menu"
+       :aria-label="T.moreActions"
+       :style="'top:' + menuTop + 'px;left:' + menuLeft + 'px'"
+       @keydown.arrow-down.prevent.stop="moveMenuFocus(1)"
+       @keydown.arrow-up.prevent.stop="moveMenuFocus(-1)"
+       @keydown.home.prevent.stop="moveMenuFocus('first')"
+       @keydown.end.prevent.stop="moveMenuFocus('last')"
+       @keydown.escape.prevent.stop="closeRowMenu(true)">
+    <div class="wra-row-menu-head small text-secondary text-truncate" x-text="menuItem ? menuItem.name : ''"></div>
+    <button type="button" class="dropdown-item" role="menuitem" x-show="menuItem && menuItem.isDirectory"
+            @click="runMenuAction('browse')">
+      <i class="ti ti-folder-open me-2"></i><span x-text="T.enterDir"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem" x-show="menuItem && !menuItem.isDirectory"
+            @click="runMenuAction('preview')">
+      <i class="ti ti-eye me-2"></i><span x-text="menuItem && menuItem.kind === 'binary' ? T.infoPreview : T.preview"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem"
+            x-show="menuItem && !menuItem.isDirectory && menuItem.kind === 'text'"
+            @click="runMenuAction('edit')">
+      <i class="ti ti-pencil me-2"></i><span x-text="T.edit"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem"
+            x-show="menuItem && !menuItem.isDirectory && menuItem.name.toLowerCase().endsWith('.log')"
+            @click="runMenuAction('logs')">
+      <i class="ti ti-activity me-2"></i><span x-text="T.logs"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem"
+            x-show="menuItem && menuItem.kind === 'zip' && !isReadonly"
+            @click="runMenuAction('extract')">
+      <i class="ti ti-folder-plus me-2"></i><span x-text="T.extract"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem" x-show="menuItem && !menuItem.isDirectory"
+            @click="runMenuAction('download')">
+      <i class="ti ti-download me-2"></i><span x-text="T.download"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem" x-show="menuItem"
+            @click="copyMenuPath()">
+      <i class="ti ti-copy me-2"></i><span x-text="T.taskCopyPath"></span>
+    </button>
+    <div class="wra-row-menu-sep" x-show="menuItem && !isReadonly"></div>
+    <button type="button" class="dropdown-item" role="menuitem" x-show="menuItem && !isReadonly"
+            @click="runMenuAction('compress')">
+      <i class="ti ti-file-zip me-2"></i><span x-text="T.compress"></span>
+    </button>
+    <button type="button" class="dropdown-item" role="menuitem" x-show="menuItem && !isReadonly"
+            @click="renameMenuItem()">
+      <i class="ti ti-forms me-2"></i><span x-text="T.rename"></span>
+    </button>
+    <button type="button" class="dropdown-item text-danger" role="menuitem" x-show="menuItem && !isReadonly"
+            @click="deleteMenuItem()">
+      <i class="ti ti-trash me-2"></i><span x-text="T.deleteLabel"></span>
+    </button>
+  </div>
+
+  <div id="preview-request-source" hx-sync="this:replace" class="d-none"></div>
+
+  <%# 固定任务中心：SSE 只更新 #task-panel，容器负责显示/收起和数量角标 %>
+  <div class="wra-task-center" x-data="taskCenter()" x-cloak x-show="total > 0" @keydown.escape="open = false">
+    <div class="wra-task-drawer" id="task-center-drawer" x-show="open" role="region" :aria-label="T.taskCenter">
+      <div class="wra-task-drawer-head">
+        <span class="fw-semibold small"><i class="ti ti-list-check me-1"></i><span x-text="T.taskCenter"></span></span>
+        <button type="button" class="btn-close" @click="open = false" aria-label="<%= t('common.close') %>"></button>
+      </div>
+      <div id="task-panel" hx-ext="sse" sse-connect="/files/tasks/stream"
+           sse-swap="task-progress" hx-swap="innerHTML">
+        <div class="text-secondary small px-1 py-2"><%= t('files.noTasks') %></div>
+      </div>
+    </div>
+    <button type="button" class="wra-task-toggle" @click="open = !open"
+            :aria-expanded="open" aria-controls="task-center-drawer">
+      <i class="ti ti-list-check"></i>
+      <span x-text="T.taskCenter"></span>
+      <span class="badge bg-blue-lt" x-show="running > 0" x-text="T.taskRunning.replace('{n}', running)"></span>
+      <span class="badge bg-secondary-lt" x-show="running === 0" x-text="total"></span>
+      <i class="ti" :class="open ? 'ti-chevron-down' : 'ti-chevron-up'"></i>
+    </button>
+  </div>
 </div>
 
-<script>
-  /* 文件资源管理器交互：多选 / 收藏 / 上传进度 / 模态填充 / 打包下载 */
+<script nonce="<%= nonce %>">
+  /* 页面脚本分两层：
+     1) IIFE：预览模态 / 行内操作 / 批量入口桥接
+     2) Alpine 组件：多选 / 全选 / 收藏 / 过滤 / 上传与拖拽 / 路径跳转 / 表单模态 / 任务中心 */
   (function () {
     'use strict';
-    var FAV_KEY = 'wra_fav_paths';
-    var checked = new Set();
-    // 文案（i18n，经 EJS 注入；en 文案不含单引号，可安全内嵌）
-    var T = {
-      selectedCount: '<%= t("files.selectedCount") %>',
-      uploading: '<%= t("files.uploading") %>',
-      uploadingPct: '<%= t("files.uploadingPct") %>',
-      noFavs: '<%= t("files.noFavs") %>',
-      removeFav: '<%= t("files.removeFav") %>',
-      favorited: '<%= t("files.favorited") %>',
-      fav: '<%= t("files.fav") %>',
-      unfavorited: '<%= t("files.unfavorited") %>',
-      favoritedDir: '<%= t("files.favoritedDir") %>',
-      originalName: '<%= t("files.originalName") %>',
-      previewFailed: '<%= t("files.previewFailed") %>',
-      previewNetError: '<%= t("files.previewNetError") %>',
-      dropHere: '<%= t("files.dropHere") %>',
-      dropTooMany: '<%= t("files.dropTooMany") %>',
-      filterPh: '<%= t("files.filterPh") %>',
-      compressConfirmTitle: '<%= t("files.compressConfirmTitle") %>',
-      compressConfirmMsg: '<%= t("files.compressConfirmMsg") %>',
-      zipDlConfirmTitle: '<%= t("files.zipDlConfirmTitle") %>',
-      zipDlConfirmMsg: '<%= t("files.zipDlConfirmMsg") %>',
-      confirmMore: '<%= t("files.confirmMore") %>',
-    };
-    var READONLY = '<%= role === "readonly" %>' === 'true';
-    var curFilter = '';
+    // 文案：统一从 JSON 块读取（i18n 不内插进 JS 字符串字面量）
+    var T = JSON.parse(document.getElementById('files-i18n').textContent);
+    var READONLY = document.body.dataset.role === 'readonly';
 
     function $(id) { return document.getElementById(id); }
-    // WRA 由底部 app.js 定义；本脚本可能先于其执行，需兜底
-    function esc(s) {
-      if (window.WRA) return WRA.escapeHtml(s);
-      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-      });
-    }
     function val(id) { var el = $(id); return el ? el.value : ''; }
     function toast(msg, type) { if (window.WRA) WRA.showToast(msg, type); else window.alert(msg); }
     function bodyHeaders() {
       try { return JSON.parse(document.body.getAttribute('hx-headers') || '{}'); } catch (e) { return {}; }
     }
+    function baseName(p) { return String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop(); }
 
-    // ---- 多选（跨目录保留） ----
-    document.addEventListener('change', function (e) {
-      var t = e.target;
-      if (t.classList && t.classList.contains('file-check')) {
-        if (t.checked) checked.add(t.dataset.path);
-        else checked.delete(t.dataset.path);
-        updateSelectionUI();
+    // ---- 预览模态：轻量自管控制器（Tabler 样式 + 纯 JS，不走 Bootstrap data-api） ----
+    // tabler.min.js 不导出 Modal 类；且模态标记位于 .page 内，.page 的入场动画会创建
+    // 层叠上下文把模态压到 body 直挂的 .modal-backdrop 之下（遮罩盖住模态=页面假死）。
+    // 因此：打开前把模态提升为 body 直接子节点，并完全自行管理显示/遮罩/ESC/关闭
+    var previewModal = $('preview-modal');
+    var previewBackdrop = null;
+    var previewPrevFocus = null;
+    var previewCloseTimer = null;
+    var previewOpenOnNextSwap = false;
+
+    // 提升到 body 层级，摆脱祖先层叠上下文（幂等；须在 Alpine 初始化前完成）
+    if (previewModal && previewModal.parentElement !== document.body) {
+      document.body.appendChild(previewModal);
+    }
+
+    function openPreviewModal() {
+      if (!previewModal || previewModal.classList.contains('show')) return; // 换页重复 swap 无需重复打开
+      if (previewCloseTimer) { clearTimeout(previewCloseTimer); previewCloseTimer = null; }
+      previewPrevFocus = document.activeElement;
+      previewBackdrop = document.createElement('div');
+      previewBackdrop.className = 'modal-backdrop fade show';
+      document.body.appendChild(previewBackdrop);
+      previewModal.style.display = 'block';
+      previewModal.removeAttribute('aria-hidden');
+      previewModal.setAttribute('aria-modal', 'true');
+      document.body.classList.add('modal-open');
+      document.body.style.overflow = 'hidden';
+      void previewModal.offsetHeight; // 强制 reflow，让 .show 过渡生效
+      previewModal.classList.add('show');
+      previewModal.focus();
+    }
+
+    function closePreviewModal() {
+      if (!previewModal || !previewModal.classList.contains('show')) return;
+      previewOpenOnNextSwap = false;
+      previewModal.classList.remove('show');
+      // 等 200ms 淡出过渡结束后再隐藏与清理（过渡期间再触发是无害 no-op）
+      previewCloseTimer = setTimeout(function () {
+        previewCloseTimer = null;
+        previewModal.style.display = 'none';
+        previewModal.setAttribute('aria-hidden', 'true');
+        previewModal.removeAttribute('aria-modal');
+        if (previewBackdrop) { previewBackdrop.remove(); previewBackdrop = null; }
+        document.body.classList.remove('modal-open');
+        document.body.style.overflow = '';
+        if (previewPrevFocus && previewPrevFocus.focus) previewPrevFocus.focus();
+        previewPrevFocus = null;
+      }, 200);
+    }
+
+    function showPreviewFailure(message) {
+      previewOpenOnNextSwap = false;
+      if (!previewModal || !previewModal.classList.contains('show')) {
+        toast(message, 'error');
+        return;
+      }
+      var body = $('preview-body');
+      var actions = $('preview-header-actions');
+      if (actions) actions.innerHTML = '';
+      if (body) {
+        body.innerHTML = '';
+        var box = document.createElement('div');
+        box.className = 'empty py-5';
+        var icon = document.createElement('div');
+        icon.className = 'empty-header';
+        icon.innerHTML = '<i class="ti ti-alert-triangle text-danger fs-1"></i>';
+        var title = document.createElement('p');
+        title.className = 'empty-title';
+        title.textContent = message;
+        box.appendChild(icon);
+        box.appendChild(title);
+        body.appendChild(box);
+      }
+    }
+
+    // 最大化 / 还原（状态记忆到 localStorage，双击标题栏亦可切换）
+    var previewMaxBtn = previewModal.querySelector('[data-preview-max]');
+    function setPreviewMax(on) {
+      previewModal.classList.toggle('wra-preview-max', on);
+      if (previewMaxBtn) {
+        previewMaxBtn.innerHTML = '<i class="ti ' + (on ? 'ti-arrows-minimize' : 'ti-arrows-maximize') + '"></i>';
+        var label = on ? T.previewRestore : T.previewMax;
+        previewMaxBtn.title = label;
+        previewMaxBtn.setAttribute('aria-label', label);
+      }
+      try { localStorage.setItem('wra_preview_max', on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    }
+    if (previewMaxBtn) {
+      previewMaxBtn.addEventListener('click', function () {
+        setPreviewMax(!previewModal.classList.contains('wra-preview-max'));
+      });
+    }
+    var previewHeader = previewModal.querySelector('.modal-header');
+    if (previewHeader) {
+      previewHeader.addEventListener('dblclick', function (e) {
+        if (e.target.closest('[data-preview-close], [data-preview-max]')) return;
+        setPreviewMax(!previewModal.classList.contains('wra-preview-max'));
+      });
+    }
+    try { if (localStorage.getItem('wra_preview_max') === '1') setPreviewMax(true); } catch (e) { /* 忽略 */ }
+
+    // ESC / 关闭按钮 / 点击模态外暗区（遮罩）关闭
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && previewModal.classList.contains('show')) {
+        e.preventDefault();
+        closePreviewModal();
+      }
+    });
+    previewModal.addEventListener('click', function (e) {
+      var locate = e.target.closest && e.target.closest('[data-preview-locate]');
+      if (locate) {
+        var dir = locate.getAttribute('data-dir') || '';
+        closePreviewModal();
+        if (dir) {
+          htmx.ajax('POST', '/files/browse', {
+            values: { path: dir, sort: val('cur-sort'), order: val('cur-order') },
+            headers: bodyHeaders(), target: 'body', swap: 'none',
+          });
+        }
+        return;
+      }
+      if (e.target === previewModal || (e.target.closest && e.target.closest('[data-preview-close]'))) {
+        closePreviewModal();
       }
     });
 
-    function updateSelectionUI() {
-      var n = checked.size;
-      var el = $('selection-count');
-      if (el) el.textContent = n ? T.selectedCount.replace('{n}', n) : '';
-      var c = $('btn-compress-selected'), d = $('btn-download-zip');
-      if (c) c.disabled = !n;
-      if (d) d.disabled = !n;
-    }
+    // ---- 服务端交互统一走 HTMX ----
 
-    function restoreChecks() {
-      document.querySelectorAll('.file-check').forEach(function (cb) {
-        cb.checked = checked.has(cb.dataset.path);
-      });
-      updateSelectionUI();
-    }
-
-    // ---- 即时过滤执行（按行文本包含匹配；隐藏不匹配行） ----
-    function applyFilter() {
-      document.querySelectorAll('#file-body tr').forEach(function (tr) {
-        tr.style.display = (!curFilter || tr.textContent.toLowerCase().indexOf(curFilter) > -1) ? '' : 'none';
+    // 提交压缩请求（服务端返回任务卡 OOB 刷入任务面板）
+    function submitCompress(paths) {
+      htmx.ajax('POST', '/files/compress', {
+        values: { paths: paths, sort: val('cur-sort'), order: val('cur-order') },
+        headers: bodyHeaders(),
+        target: 'body',
+        swap: 'none',
       });
     }
 
-    // ---- 工具栏绑定（#file-main OOB 刷新后元素重建，需重绑） ----
-    function bindToolbar() {
-      var fav = $('btn-fav');
-      if (fav && !fav.dataset.bound) {
-        fav.dataset.bound = '1';
-        fav.addEventListener('click', toggleFav);
-      }
-      var dl = $('btn-download-zip');
-      if (dl && !dl.dataset.bound) {
-        dl.dataset.bound = '1';
-        dl.addEventListener('click', function () {
-          if (!checked.size) return;
-          var paths = Array.from(checked);
-          openZipConfirm(T.zipDlConfirmTitle,
-            T.zipDlConfirmMsg.replace('{n}', paths.length),
-            summarizePaths(paths),
-            function () {
-              window.location.href = '/files/download-zip?paths=' + encodeURIComponent(paths.join('|'));
-            });
+    // 批量删除：逐项调用 /files/delete（目录项带 confirmName），每项成功后 OOB 刷新列表
+    function deletePaths(paths) {
+      if (!Array.isArray(paths) || !paths.length || READONLY) return Promise.resolve();
+      var headers = bodyHeaders();
+      var sort = val('cur-sort'), order = val('cur-order');
+      return paths.reduce(function (pr, p) {
+        return pr.then(function () {
+          return htmx.ajax('POST', '/files/delete', {
+            values: { path: p, confirmName: baseName(p), sort: sort, order: order },
+            headers: headers,
+            target: 'body',
+            swap: 'none',
+          });
         });
-      }
-      var comp = $('btn-compress-selected');
-      if (comp && !comp.dataset.bound) {
-        comp.dataset.bound = '1';
-        comp.addEventListener('click', function () {
-          if (!checked.size) return;
-          var paths = Array.from(checked);
-          openZipConfirm(T.compressConfirmTitle,
-            T.compressConfirmMsg.replace('{n}', paths.length),
-            summarizePaths(paths),
-            function () { submitCompress(paths); });
-        });
-      }
+      }, Promise.resolve());
+    }
 
-      var upForm = $('upload-form');
-      if (upForm && !upForm.dataset.bound) {
-        upForm.dataset.bound = '1';
-        var upInput = $('upload-input');
-        var upBox = $('upload-progress-box'), upBar = $('upload-progress'), upText = $('upload-progress-text');
-        function fmtSize(n) {
-          if (n < 1024) return n + ' B';
-          var u = ['KB', 'MB', 'GB'], i = 0, v = n / 1024;
-          while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-          return v.toFixed(1) + ' ' + u[i];
+    // 行内操作：只有会改变数据的动作才需要专门确认（删除走 Alpine 对话框）；浏览、下载、编辑、搜索日志等直接执行
+    // 说明：原先用行内下拉菜单，菜单在表格内定位易漂移，因此仍保留直列按钮
+    var ROW_ACTIONS = {
+      browse: function (p) {
+        htmx.ajax('POST', '/files/browse', {
+          values: { path: p, sort: val('cur-sort'), order: val('cur-order') },
+          headers: bodyHeaders(), target: 'body', swap: 'none',
+        });
+      },
+      preview: function (p) {
+        if (!previewModal) return;
+        previewOpenOnNextSwap = true;
+        var title = $('preview-title');
+        if (title) title.textContent = baseName(p) || T.preview;
+        var actions = $('preview-header-actions');
+        if (actions) actions.innerHTML = '';
+        var body = $('preview-body');
+        if (body) {
+          body.innerHTML = '<div class="wra-preview-loading"><span class="spinner-border spinner-border-sm text-primary me-2" role="status" aria-hidden="true"></span><span>' +
+            (window.WRA ? WRA.escapeHtml(T.loadingPreview) : T.loadingPreview) + '</span></div>';
         }
-        upInput.addEventListener('change', function () {
-          if (!upInput.files.length) return;
-          if (upForm.requestSubmit) upForm.requestSubmit();
-          else htmx.trigger(upForm, 'submit');
-          upInput.value = '';
-        });
-        upForm.addEventListener('htmx:beforeRequest', function () {
-          upBox.classList.remove('d-none');
-          upBar.style.width = '0%';
-          upText.textContent = T.uploading;
-        });
-        upForm.addEventListener('htmx:xhr:progress', function (e) {
-          var d = e.detail || {};
-          if (!d.total) return;
-          var pct = Math.round((d.loaded / d.total) * 100);
-          upBar.style.width = pct + '%';
-          upText.textContent = T.uploadingPct.replace('{pct}', pct).replace('{loaded}', fmtSize(d.loaded)).replace('{total}', fmtSize(d.total));
-        });
-        upForm.addEventListener('htmx:afterRequest', function () {
-          setTimeout(function () { upBox.classList.add('d-none'); }, 600);
-        });
-      }
+        openPreviewModal();
+        htmx.ajax('GET', '/files/preview', {
+          source: '#preview-request-source', values: { path: p }, headers: bodyHeaders(),
+          target: '#preview-body', swap: 'innerHTML',
+        }).catch(function () { /* 错误在 responseError / sendError 中显示在模态内 */ });
+      },
+      download: function (p) { window.location.href = '/files/download?path=' + encodeURIComponent(p); },
+      extract: function (p) {
+        htmx.ajax('POST', '/files/extract', { values: { path: p }, headers: bodyHeaders(), target: 'body', swap: 'none' });
+      },
+      compress: function (p) { submitCompress([p]); },
+      edit: function (p) { window.location.href = '/editor?path=' + encodeURIComponent(p); },
+      logs: function (p) { window.location.href = '/logs?file=' + encodeURIComponent(p); },
+    };
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest && e.target.closest('[data-file-action]');
+      if (!btn) return;
+      e.preventDefault();
+      var act = btn.dataset.fileAction;
+      var p = btn.dataset.path;
+      var run = ROW_ACTIONS[act];
+      if (!run || !p) return;
+      run(p);
+    });
 
-      // ---- 即时过滤（前端遍历行，零请求；OOB 刷新后恢复关键字） ----
-      var filter = $('file-filter');
-      if (filter && !filter.dataset.bound) {
-        filter.dataset.bound = '1';
-        filter.value = curFilter;
-        filter.placeholder = T.filterPh;
-        filter.addEventListener('input', function () {
-          curFilter = filter.value.trim().toLowerCase();
-          applyFilter();
-        });
-        applyFilter();
-      }
+    // ---- 批量工具栏入口（Alpine 组件调用；选中集合由组件传入） ----
+    window.WRAFilesUI = {
+      headers: bodyHeaders,
+      runRow: function (act, p) {
+        var run = ROW_ACTIONS[act];
+        if (run && p) run(p);
+      },
+      // 打包下载：GET 免 CSRF，同步流式 zip；属于安全操作，无需确认
+      downloadZip: function (paths) {
+        if (!Array.isArray(paths) || !paths.length) return;
+        window.location.href = '/files/download-zip?paths=' + encodeURIComponent(paths.join('|'));
+      },
+      // 压缩是后台任务，提交后由任务中心给出进度，不再弹通用确认框
+      compress: function (paths) {
+        if (!Array.isArray(paths) || !paths.length || READONLY) return;
+        submitCompress(paths);
+      },
+      deletePaths: deletePaths,
+    };
 
-      // ---- 拖拽上传（文件/文件夹递归展开；复用 #upload-form 管道与进度条） ----
-      var main = $('file-main');
-      if (main && !READONLY && !main.dataset.dropBound) {
-        main.dataset.dropBound = '1';
-        main.title = T.dropHere;
-        var dragDepth = 0;
-        main.addEventListener('dragenter', function (e) {
-          e.preventDefault();
-          dragDepth++;
-          main.classList.add('wra-dropzone');
-        });
-        main.addEventListener('dragover', function (e) { e.preventDefault(); });
-        main.addEventListener('dragleave', function () {
-          if (--dragDepth <= 0) { dragDepth = 0; main.classList.remove('wra-dropzone'); }
-        });
-        main.addEventListener('drop', function (e) {
-          e.preventDefault();
-          dragDepth = 0;
-          main.classList.remove('wra-dropzone');
-          handleDropFiles(e.dataTransfer);
-        });
+    // 预览现在先以 loading 态打开模态；成功后只需确认首次请求已把内容换入
+    document.body.addEventListener('htmx:afterSwap', function (e) {
+      var t = e.detail && e.detail.target;
+      if (t && t.id === 'preview-body' && previewOpenOnNextSwap) {
+        previewOpenOnNextSwap = false;
+        openPreviewModal();
       }
+    });
+
+    // 失败：直接 toast 报错，模态从未打开过，无需关闭
+    // 标记 wraHandled 后跳过 app.js 的全局 responseError toast，避免双重提示
+    document.body.addEventListener('htmx:responseError', function (e) {
+      var p = e.detail && e.detail.requestConfig && e.detail.requestConfig.path;
+      if (typeof p === 'string' && p.indexOf('/files/preview') === 0) {
+        var xhr = e.detail && e.detail.xhr;
+        var msg = decodeURIComponent(xhr && xhr.getResponseHeader('X-WRA-Error') || '') ||
+          'HTTP ' + (xhr && xhr.status || '?');
+        showPreviewFailure(T.previewFailed + msg);
+        e.detail.wraHandled = true;
+      }
+    });
+    // 网络异常（断网/服务重启）同样 toast
+    document.body.addEventListener('htmx:sendError', function (e) {
+      var p = e.detail && e.detail.requestConfig && e.detail.requestConfig.path;
+      if (typeof p === 'string' && p.indexOf('/files/preview') === 0) {
+        showPreviewFailure(T.previewNetError);
+        e.detail.wraHandled = true;
+      }
+    });
+  })();
+
+  // 页面组件：状态声明式（x-data），服务端交互统一走 HTMX（htmx.ajax / hx-post）
+  document.addEventListener('alpine:init', function () {
+    var T = JSON.parse(document.getElementById('files-i18n').textContent);
+    var FAV_KEY = 'wra_fav_paths';
+
+    // 上传体积格式化（进度文案）
+    function fmtSize(n) {
+      if (n < 1024) return n + ' B';
+      var u = ['KB', 'MB', 'GB'], i = 0, v = n / 1024;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return v.toFixed(1) + ' ' + u[i];
     }
 
     // 递归读取拖拽条目（文件夹 → File 列表；仅 Chromium/Edge 支持 webkitGetAsEntry，其余回退 files）
@@ -369,406 +715,844 @@
       });
     }
 
-    // 把 File 列表注入现有上传表单（走原管道：进度 / 服务端校验 / 结果区）
-    function submitUploadFiles(files) {
-      if (!files.length) return;
-      if (files.length > 20) { toast(T.dropTooMany, 'warning'); return; }
-      var upForm = $('upload-form'), upInput = $('upload-input');
-      if (!upForm || !upInput) return;
-      var d = new DataTransfer();
-      files.forEach(function (f) { d.items.add(f); });
-      upInput.files = d.files;
-      if (upForm.requestSubmit) upForm.requestSubmit();
-      else htmx.trigger(upForm, 'submit');
-    }
-
-    function handleDropFiles(dt) {
-      if (!dt) return;
-      var plain = Array.from(dt.files || []);
-      var items = dt.items ? Array.from(dt.items) : [];
-      var entries = items.map(function (it) {
-        return it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
-      }).filter(Boolean);
-      if (!entries.length) { submitUploadFiles(plain); return; }
-      Promise.all(entries.map(function (en) { return readEntriesDeep(en, []); })).then(function (lists) {
-        var merged = lists.reduce(function (a, b) { return a.concat(b); }, []);
-        submitUploadFiles(merged.length ? merged : plain);
-      }, function () { submitUploadFiles(plain); });
-    }
-
-    // ---- 粘贴上传（Ctrl+V；输入框内粘贴不抢） ----
-    if (!document.body.dataset.pasteBound) {
-      document.body.dataset.pasteBound = '1';
-      document.addEventListener('paste', function (e) {
-        if (READONLY) return;
-        var tag = (e.target.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) return;
-        var files = Array.from((e.clipboardData || {}).files || []);
-        if (!files.length) return;
-        e.preventDefault();
-        submitUploadFiles(files);
-      });
-    }
-
-    // ---- 路径输入回车跳转 ----
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter' || e.target.id !== 'current-path') return;
-      e.preventDefault();
-      var p = e.target.value.trim();
-      if (!p) return;
-      htmx.ajax('POST', '/files/browse', {
-        values: { path: p },
-        headers: bodyHeaders(),
-        target: 'body',
-        swap: 'none',
-      });
-    });
-
-    // ---- 收藏（localStorage） ----
     function loadFavs() {
       try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch (e) { return []; }
     }
-    function saveFavs(f) {
-      try { localStorage.setItem(FAV_KEY, JSON.stringify(f)); } catch (e) { /* 忽略 */ }
-    }
-    function renderFavs() {
-      var ul = $('fav-list');
-      if (!ul) return;
-      var favs = loadFavs();
-      if (!favs.length) {
-        ul.innerHTML = '<li class="list-group-item text-secondary small">' + T.noFavs + '</li>';
-        return;
-      }
-      ul.innerHTML = favs.map(function (p) {
-        return '<li class="list-group-item d-flex align-items-center px-2 py-1">' +
-          '<a href="#" class="flex-grow-1 text-truncate text-decoration-none fav-go" data-path="' + esc(p.path) + '" title="' + esc(p.path) + '">' +
-          '<i class="ti ti-star-filled text-warning me-1"></i>' + esc(p.name) + '</a>' +
-          '<a href="#" class="fav-del ms-2 text-secondary" data-path="' + esc(p.path) + '" title="' + T.removeFav + '"><i class="ti ti-x"></i></a>' +
-          '</li>';
-      }).join('');
-    }
-    function currentDir() { return val('current-path').trim(); }
 
-    // 记住最后一次浏览目录：编辑器页「返回文件管理」按钮跳回这里（localStorage 持久化，跨页面）
-    function rememberLastDir() {
-      var d = currentDir();
-      if (d) { try { localStorage.setItem('wra_files_last_dir', d); } catch (e) { /* 隐私模式忽略 */ } }
-    }
-    function refreshFavIcon() {
-      var b = $('btn-fav');
-      if (!b) return;
-      var cur = currentDir().toLowerCase();
-      var on = loadFavs().some(function (p) { return p.path.toLowerCase() === cur; });
-      b.innerHTML = '<i class="ti ' + (on ? 'ti-star-filled text-warning' : 'ti-star') + ' me-1"></i>' + (on ? T.favorited : T.fav);
-    }
-    function toggleFav() {
-      var cur = currentDir();
-      if (!cur) return;
-      var favs = loadFavs();
-      var parts = cur.replace(/[\\/]+$/, '').split(/[\\/]/);
-      var name = parts[parts.length - 1] || cur;
-      var idx = favs.findIndex(function (p) { return p.path.toLowerCase() === cur.toLowerCase(); });
-      if (idx >= 0) {
-        favs.splice(idx, 1);
-        toast(T.unfavorited);
-      } else {
-        favs.unshift({ path: cur, name: name });
-        if (favs.length > 20) favs.length = 20;
-        toast(T.favoritedDir);
-      }
-      saveFavs(favs);
-      renderFavs();
-      refreshFavIcon();
-    }
-    document.addEventListener('click', function (e) {
-      var go = e.target.closest && e.target.closest('.fav-go');
-      if (go) {
-        e.preventDefault();
-        htmx.ajax('POST', '/files/browse', {
-          values: { path: go.dataset.path },
-          headers: bodyHeaders(),
-          target: 'body',
-          swap: 'none',
-        });
-        return;
-      }
-      var del = e.target.closest && e.target.closest('.fav-del');
-      if (del) {
-        e.preventDefault();
-        saveFavs(loadFavs().filter(function (p) { return p.path !== del.dataset.path; }));
-        renderFavs();
-        refreshFavIcon();
-      }
+    Alpine.data('filesPage', function () {
+      return {
+        T: T,
+        isReadonly: document.body.dataset.role === 'readonly',
+
+        // 当前浏览上下文（#file-main OOB 刷新后从 DOM 同步）
+        curDir: '', curSort: '', curOrder: '', curNames: [], curItems: [],
+
+        // 多选只属于当前目录：切换目录时清空，同目录刷新时剔除已不存在的路径
+        sel: [],
+
+        // 收藏（localStorage）
+        favs: [],
+
+        // 即时过滤（前端遍历行，零请求；OOB 刷新后 x-model 自动恢复关键字）
+        filter: '',
+
+        // 上传进度 / 结果区显隐
+        upBusy: false, upPct: 0, upText: T.uploading,
+        uploadResultOn: false, uploadChecking: false,
+        conflictOpen: false, conflictNames: [], conflictPolicy: 'rename',
+
+        // 拖拽高亮
+        dropHover: false, dropDepth: 0,
+
+        // 行焦点 / 范围选择 / 浮动操作菜单
+        focusedPath: '', selectAnchor: '',
+        menuPath: '', menuTop: 0, menuLeft: 0,
+        _menuTrigger: null, _modalTrigger: null, _pendingFiles: null,
+
+        // 表单模态
+        mkdirOpen: false, renameOpen: false, delOpen: false,
+        batchDeleteOpen: false, batchDeleteWord: '',
+        mkdirName: '',
+        renamePath: '', renameName: '', renameOld: '',
+        delPath: '', delName: '', delIsDir: false, delConfirmName: '',
+
+        // ---- 派生状态 ----
+        get isFav() {
+          var cur = String(this.curDir || '').toLowerCase();
+          return !!cur && this.favs.some(function (p) { return p.path.toLowerCase() === cur; });
+        },
+        get visibleItems() {
+          var kw = String(this.filter || '').trim().toLowerCase();
+          if (!kw) return this.curItems;
+          return this.curItems.filter(function (it) {
+            return (it.name + ' ' + it.sizeText + ' ' + it.mtimeText).toLowerCase().indexOf(kw) !== -1;
+          });
+        },
+        get visibleNames() {
+          return this.visibleItems.map(function (it) { return it.path; });
+        },
+        get allSelected() {
+          var sel = this.sel;
+          var names = this.visibleNames;
+          return names.length > 0 && names.every(function (p) { return sel.indexOf(p) !== -1; });
+        },
+        get someSelected() {
+          var sel = this.sel;
+          return !this.allSelected && this.visibleNames.some(function (p) { return sel.indexOf(p) !== -1; });
+        },
+        get selectedFolderCount() {
+          var sel = this.sel;
+          return this.curItems.filter(function (it) { return it.isDirectory && sel.indexOf(it.path) !== -1; }).length;
+        },
+        get selectedFileCount() {
+          return Math.max(0, this.sel.length - this.selectedFolderCount);
+        },
+        get deleteNeedsWord() {
+          return this.selectedFolderCount > 0;
+        },
+        get batchDeletePreview() {
+          var sel = this.sel;
+          return this.curItems.filter(function (it) { return sel.indexOf(it.path) !== -1; }).slice(0, 5);
+        },
+        get menuItem() {
+          if (!this.menuPath) return null;
+          for (var i = 0; i < this.curItems.length; i++) {
+            if (this.curItems[i].path === this.menuPath) return this.curItems[i];
+          }
+          return null;
+        },
+
+        init: function () {
+          var self = this;
+          this.favs = loadFavs();
+          this.syncBrowseCtx();
+          this.rememberLastDir();
+
+          // 操作成功后关闭所属模态并恢复触发按钮焦点（三个表单为页面级静态节点，监听一次即可）
+          [['mkdir-form', 'closeMkdir'], ['rename-form', 'closeRename'], ['delete-form', 'closeDelete']].forEach(function (pair) {
+            var f = document.getElementById(pair[0]);
+            if (f) f.addEventListener('htmx:afterRequest', function (e) {
+              if (e.detail && e.detail.successful) self[pair[1]]();
+            });
+          });
+
+          // 浮动行菜单：点击外部 / 页面滚动 / 视口变化即收起，避免固定定位漂移
+          document.addEventListener('click', function (e) {
+            if (!self.menuPath) return;
+            if (e.target.closest && (e.target.closest('.wra-row-menu') || e.target.closest('[data-row-menu-toggle]'))) return;
+            self.closeRowMenu(false);
+          });
+          window.addEventListener('scroll', function () { if (self.menuPath) self.closeRowMenu(false); }, true);
+          window.addEventListener('resize', function () { if (self.menuPath) self.closeRowMenu(false); });
+          document.addEventListener('keydown', function (e) {
+            if (!self.menuPath || e.key !== 'Escape') return;
+            self.closeRowMenu(true);
+          });
+
+          // 键盘快捷键：Ctrl/⌘+F 聚焦过滤，文件列表内 Ctrl/⌘+A 全选可见项
+          document.addEventListener('keydown', function (e) {
+            var mod = e.ctrlKey || e.metaKey;
+            if (!mod || e.altKey || e.shiftKey) return;
+            var key = String(e.key || '').toLowerCase();
+            if (key === 'f') {
+              var filter = document.getElementById('file-filter');
+              if (!filter) return;
+              e.preventDefault();
+              filter.focus();
+              filter.select();
+            } else if (key === 'a') {
+              var active = document.activeElement;
+              var tag = active && active.tagName ? active.tagName.toLowerCase() : '';
+              if (tag === 'input' || tag === 'textarea' || tag === 'select' || (active && active.isContentEditable)) return;
+              if (!active || !active.closest) return;
+              if (!active.closest('#file-main') && !active.closest('.wra-row-menu')) return;
+              e.preventDefault();
+              self.toggleAll(true);
+            }
+          });
+
+          // OOB 刷新后：同步当前目录/排序/条目名（供收藏图标、全选等派生状态）
+          document.body.addEventListener('htmx:oobAfterSwap', function (e) {
+            if (e.detail && e.detail.target && e.detail.target.id === 'file-main') {
+              // 等 Alpine 初始化新换入的 DOM 后再同步选择集合，避免被替换区域的 x-show 错过首次依赖更新
+              self.$nextTick(function () {
+                self.syncBrowseCtx();
+                self.rememberLastDir();
+              });
+            }
+          });
+
+          // 浏览目录：局部 loading 状态；失败时把路径输入框恢复为仍然有效的当前目录
+          document.body.addEventListener('htmx:beforeRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) ||
+              (e.detail && e.detail.requestConfig && e.detail.requestConfig.path) || '';
+            if (path !== '/files/browse') return;
+            var main = document.getElementById('file-main');
+            if (main) { main.classList.add('wra-loading'); main.setAttribute('aria-busy', 'true'); }
+          });
+          document.body.addEventListener('htmx:afterRequest', function (e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) ||
+              (e.detail && e.detail.requestConfig && e.detail.requestConfig.path) || '';
+            if (path !== '/files/browse') return;
+            var main = document.getElementById('file-main');
+            if (main) { main.classList.remove('wra-loading'); main.removeAttribute('aria-busy'); }
+            if (!(e.detail && e.detail.successful)) {
+              var input = document.getElementById('current-path');
+              if (input && self.curDir) input.value = self.curDir;
+            }
+          });
+
+          // 上传进度（#upload-form 随 OOB 重建，事件统一挂 body，按 elt 过滤）
+          document.body.addEventListener('htmx:beforeRequest', function (e) {
+            var elt = e.detail && e.detail.elt;
+            if (!elt || elt.id !== 'upload-form') return;
+            self.uploadResultOn = true;
+            self.upBusy = true;
+            self.upPct = 0;
+            self.upText = self.T.uploading;
+          });
+          document.body.addEventListener('htmx:xhr:progress', function (e) {
+            var d = e.detail || {};
+            if (!d.elt || d.elt.id !== 'upload-form' || !d.total) return;
+            var pct = Math.round((d.loaded / d.total) * 100);
+            self.upPct = pct;
+            self.upText = self.T.uploadingPct.replace('{pct}', pct)
+              .replace('{loaded}', fmtSize(d.loaded)).replace('{total}', fmtSize(d.total));
+          });
+          document.body.addEventListener('htmx:afterRequest', function (e) {
+            var elt = e.detail && e.detail.elt;
+            if (!elt || elt.id !== 'upload-form') return;
+            setTimeout(function () { self.upBusy = false; }, 600);
+          });
+
+          // 粘贴上传（Ctrl+V；输入框内粘贴不抢）
+          document.addEventListener('paste', function (e) {
+            if (self.isReadonly) return;
+            var tag = (e.target.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) return;
+            var files = Array.from((e.clipboardData || {}).files || []);
+            if (!files.length) return;
+            e.preventDefault();
+            self.prepareUpload(files);
+          });
+        },
+
+        // ---- 浏览上下文同步 ----
+        syncBrowseCtx: function () {
+          var prevDir = this.curDir;
+          var p = document.getElementById('current-path');
+          this.curDir = p ? p.value.trim() : '';
+          var s = document.getElementById('cur-sort'), o = document.getElementById('cur-order');
+          this.curSort = s ? s.value : '';
+          this.curOrder = o ? o.value : '';
+          var sa = document.getElementById('file-sel-all');
+          var items = [];
+          try { items = sa ? JSON.parse(sa.dataset.items || '[]') : []; } catch (err) { items = []; }
+          this.curItems = items;
+          this.curNames = items.map(function (it) { return it.path; });
+          // 选中项只属于当前目录：切目录立即清空；同目录刷新只保留仍然存在的路径
+          if (prevDir && prevDir !== this.curDir) {
+            this.sel = [];
+          } else if (this.sel.length) {
+            var names = this.curNames;
+            this.sel = this.sel.filter(function (path) { return names.indexOf(path) !== -1; });
+          }
+          if (this.menuPath) { this.menuPath = ''; this._menuTrigger = null; }
+          if (this.focusedPath && this.curNames.indexOf(this.focusedPath) === -1) this.focusedPath = '';
+          if (this.selectAnchor && this.curNames.indexOf(this.selectAnchor) === -1) this.selectAnchor = '';
+        },
+        // 记住最后一次浏览目录：编辑器页「返回文件管理」按钮跳回这里（localStorage 持久化，跨页面）
+        rememberLastDir: function () {
+          if (!this.curDir) return;
+          try { localStorage.setItem('wra_files_last_dir', this.curDir); } catch (err) { /* 隐私模式忽略 */ }
+        },
+
+        // ---- 路径输入回车 / 收藏条目跳转 ----
+        goPath: function (p) {
+          p = String(p || '').trim();
+          if (!p) return;
+          htmx.ajax('POST', '/files/browse', {
+            values: { path: p, sort: this.curSort, order: this.curOrder },
+            target: 'body', swap: 'none',
+          });
+        },
+
+        // ---- 全选 / 取消全选（只增删当前可见的、经过滤的条目） ----
+        toggleAll: function (on) {
+          var names = this.visibleNames;
+          if (on) {
+            var sel = this.sel;
+            this.sel = sel.concat(names.filter(function (p) { return sel.indexOf(p) === -1; }));
+          } else {
+            this.sel = this.sel.filter(function (p) { return names.indexOf(p) === -1; });
+          }
+        },
+
+        // ---- 行选择 / 键盘导航 ----
+        itemByPath: function (path) {
+          for (var i = 0; i < this.curItems.length; i++) {
+            if (this.curItems[i].path === path) return this.curItems[i];
+          }
+          return null;
+        },
+        toggleSelectPath: function (path) {
+          var sel = this.sel;
+          var idx = sel.indexOf(path);
+          if (idx >= 0) this.sel = sel.filter(function (p) { return p !== path; });
+          else this.sel = sel.concat([path]);
+        },
+        extendSelectionTo: function (path) {
+          var names = this.visibleNames;
+          var anchor = this.selectAnchor || path;
+          var a = names.indexOf(anchor);
+          var b = names.indexOf(path);
+          if (a < 0 || b < 0) { this.toggleSelectPath(path); this.selectAnchor = path; return; }
+          var lo = Math.min(a, b), hi = Math.max(a, b);
+          var sel = this.sel.slice();
+          for (var i = lo; i <= hi; i++) {
+            if (sel.indexOf(names[i]) === -1) sel.push(names[i]);
+          }
+          this.sel = sel;
+        },
+        toggleSelectWithShift: function (path, e) {
+          if (e && e.shiftKey && this.selectAnchor && this.sel.indexOf(this.selectAnchor) !== -1) {
+            this.extendSelectionTo(path);
+            return;
+          }
+          this.selectAnchor = path;
+          this.toggleSelectPath(path);
+        },
+        focusRowDom: function (path) {
+          var rows = document.querySelectorAll('#file-body tr[data-row-path]');
+          for (var i = 0; i < rows.length; i++) {
+            if (rows[i].dataset.rowPath === path) { rows[i].focus(); return; }
+          }
+        },
+        onRowClick: function (e, row) {
+          if (e.target.closest && e.target.closest('a,button,input,label')) return;
+          this.focusedPath = row.dataset.rowPath;
+          try { row.focus({ preventScroll: true }); } catch (err) { row.focus(); }
+        },
+        onRowKeydown: function (e, path, row) {
+          if (e.target !== row) return;
+          var key = e.key;
+          if (key === 'ArrowDown' || key === 'ArrowUp') {
+            e.preventDefault();
+            this.moveFocus(path, key === 'ArrowDown' ? 1 : -1, e.shiftKey);
+          } else if (key === 'Home' || key === 'End') {
+            e.preventDefault();
+            var items = this.visibleItems;
+            if (!items.length) return;
+            var target = key === 'Home' ? items[0] : items[items.length - 1];
+            if (e.shiftKey) { if (!this.selectAnchor) this.selectAnchor = path; this.extendSelectionTo(target.path); }
+            this.focusedPath = target.path;
+            this.focusRowDom(target.path);
+          } else if (key === 'Enter') {
+            e.preventDefault();
+            this.openItemPath(path);
+          } else if (key === ' ' || key === 'Spacebar') {
+            e.preventDefault();
+            this.toggleSelectWithShift(path, e);
+          } else if (key === 'F2') {
+            e.preventDefault();
+            this.renamePathByKey(path);
+          } else if (key === 'Delete') {
+            e.preventDefault();
+            this.deletePathByKey(path);
+          }
+        },
+        moveFocus: function (path, delta, extend) {
+          var items = this.visibleItems;
+          var idx = -1;
+          for (var i = 0; i < items.length; i++) if (items[i].path === path) { idx = i; break; }
+          if (idx < 0) return;
+          var next = items[Math.max(0, Math.min(items.length - 1, idx + delta))];
+          if (!next) return;
+          if (extend) {
+            if (!this.selectAnchor || this.sel.indexOf(this.selectAnchor) === -1) this.selectAnchor = path;
+            this.extendSelectionTo(next.path);
+          }
+          this.focusedPath = next.path;
+          this.focusRowDom(next.path);
+        },
+        openItemPath: function (path) {
+          var item = this.itemByPath(path);
+          if (!item) return;
+          if (item.isDirectory) this.goPath(path);
+          else WRAFilesUI.runRow('preview', path);
+        },
+
+        // ---- 浮动“更多”菜单 ----
+        openRowMenu: function (path, event) {
+          if (!path || !event || !event.currentTarget) return;
+          var rect = event.currentTarget.getBoundingClientRect();
+          var self = this;
+          this._menuTrigger = event.currentTarget;
+          this.menuPath = path;
+          this.menuTop = Math.round(rect.bottom + 4);
+          this.menuLeft = Math.round(Math.max(8, Math.min(rect.right - 224, window.innerWidth - 232)));
+          this.$nextTick(function () {
+            // 等 x-show 把菜单真正加入布局后再测量高度并聚焦首项
+            setTimeout(function () {
+              var menu = self.$refs.rowMenu;
+              if (!menu) return;
+              var h = menu.offsetHeight, w = menu.offsetWidth;
+              var top = rect.bottom + 4;
+              if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 4);
+              var left = Math.max(8, Math.min(rect.right - w, window.innerWidth - w - 8));
+              self.menuTop = Math.round(top);
+              self.menuLeft = Math.round(left);
+              var buttons = Array.prototype.filter.call(menu.querySelectorAll('button'), function (b) { return b.offsetParent !== null; });
+              if (buttons.length) buttons[0].focus();
+            }, 0);
+          });
+        },
+        closeRowMenu: function (refocus) {
+          var trigger = this._menuTrigger;
+          this.menuPath = '';
+          this._menuTrigger = null;
+          if (refocus && trigger && document.contains(trigger)) trigger.focus();
+        },
+        moveMenuFocus: function (where) {
+          var menu = this.$refs.rowMenu;
+          if (!menu) return;
+          var buttons = Array.prototype.filter.call(menu.querySelectorAll('button'), function (b) { return b.offsetParent !== null; });
+          if (!buttons.length) return;
+          var idx = buttons.indexOf(document.activeElement);
+          var next;
+          if (where === 'first') next = buttons[0];
+          else if (where === 'last') next = buttons[buttons.length - 1];
+          else if (idx < 0) next = where > 0 ? buttons[0] : buttons[buttons.length - 1];
+          else next = buttons[(idx + (where > 0 ? 1 : -1) + buttons.length) % buttons.length];
+          if (next) next.focus();
+        },
+        runMenuAction: function (act) {
+          var item = this.menuItem;
+          if (!item) return;
+          var path = item.path;
+          this.closeRowMenu(true);
+          WRAFilesUI.runRow(act, path);
+        },
+        copyMenuPath: function () {
+          var item = this.menuItem;
+          if (!item) return;
+          this.closeRowMenu(true);
+          if (!window.WRA || !WRA.copyToClipboard) return;
+          var self = this;
+          WRA.copyToClipboard(item.path).then(function () {
+            WRA.showToast(self.T.copied, 'success');
+          }, function () {
+            WRA.showToast(self.T.copyFailed, 'error');
+          });
+        },
+        renameMenuItem: function () {
+          var item = this.menuItem;
+          if (!item) return;
+          this.closeRowMenu(true);
+          this.openRename(item.path, item.name, item.isDirectory);
+        },
+        deleteMenuItem: function () {
+          var item = this.menuItem;
+          if (!item || this.isReadonly) return;
+          this.closeRowMenu(true);
+          this.openDelete(item.path, item.name, item.isDirectory);
+        },
+        renamePathByKey: function (path) {
+          var item = this.itemByPath(path);
+          if (!item || this.isReadonly) return;
+          this.openRename(item.path, item.name, item.isDirectory);
+        },
+        deletePathByKey: function (path) {
+          var item = this.itemByPath(path);
+          if (!item || this.isReadonly) return;
+          this.openDelete(item.path, item.name, item.isDirectory);
+        },
+
+        // ---- 批量操作 ----
+        compressSelected: function () {
+          if (!this.sel.length || this.isReadonly) return;
+          WRAFilesUI.compress(this.sel.slice());
+        },
+        downloadSelectedZip: function () {
+          if (!this.sel.length) return;
+          WRAFilesUI.downloadZip(this.sel.slice());
+        },
+        openBatchDelete: function () {
+          if (!this.sel.length || this.isReadonly) return;
+          this.rememberModalTrigger();
+          this.batchDeleteWord = '';
+          this.batchDeleteOpen = true;
+          var self = this;
+          this.$nextTick(function () {
+            var input = document.getElementById('batch-delete-word');
+            if (input && self.deleteNeedsWord) input.focus();
+            else {
+              var btn = document.getElementById('batch-delete-submit');
+              if (btn) btn.focus();
+            }
+          });
+        },
+        closeBatchDelete: function () {
+          this.batchDeleteOpen = false;
+          this.batchDeleteWord = '';
+          this.restoreModalFocus();
+        },
+        confirmBatchDelete: function () {
+          if (!this.sel.length || this.isReadonly) { this.closeBatchDelete(); return; }
+          if (this.deleteNeedsWord && this.batchDeleteWord.trim() !== 'DELETE') return;
+          var paths = this.sel.slice();
+          this.closeBatchDelete();
+          WRAFilesUI.deletePaths(paths);
+        },
+
+        // ---- 收藏（localStorage） ----
+        saveFavs: function () {
+          try { localStorage.setItem(FAV_KEY, JSON.stringify(this.favs)); } catch (err) { /* 忽略 */ }
+        },
+        toggleFav: function () {
+          var cur = String(this.curDir || '').trim();
+          if (!cur) return;
+          var favs = this.favs.slice();
+          var parts = cur.replace(/[\\/]+$/, '').split(/[\\/]/);
+          var name = parts[parts.length - 1] || cur;
+          var idx = favs.findIndex(function (p) { return p.path.toLowerCase() === cur.toLowerCase(); });
+          if (idx >= 0) {
+            favs.splice(idx, 1);
+            WRA.showToast(this.T.unfavorited);
+          } else {
+            favs.unshift({ path: cur, name: name });
+            if (favs.length > 20) favs.length = 20;
+            WRA.showToast(this.T.favoritedDir);
+          }
+          this.favs = favs;
+          this.saveFavs();
+        },
+        removeFav: function (path) {
+          this.favs = this.favs.filter(function (p) { return p.path !== path; });
+          this.saveFavs();
+        },
+
+        // ---- 上传（选择文件 / 拖拽 / 粘贴共用一条管道：进度 / 服务端校验 / 结果区） ----
+        pickUpload: function () {
+          if (this.uploadChecking || this.upBusy) return;
+          var i = document.getElementById('upload-input');
+          if (i) i.click();
+        },
+        onPickUpload: function (e) {
+          var input = e.target;
+          var files = input.files ? Array.from(input.files) : [];
+          input.value = '';
+          if (files.length) this.prepareUpload(files);
+        },
+        // 先核对同名文件：有冲突时弹选择框；无冲突才真正提交上传
+        prepareUpload: function (files) {
+          if (!files || !files.length || this.isReadonly || this.uploadChecking) return;
+          if (files.length > 20) { WRA.showToast(this.T.dropTooMany, 'warning'); return; }
+          var self = this;
+          var names = files.map(function (f) { return f.name; });
+          this.uploadChecking = true;
+          var headers = Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, WRAFilesUI.headers());
+          var params = new URLSearchParams();
+          params.set('path', this.curDir);
+          params.set('names', JSON.stringify(names));
+          fetch('/files/upload/conflicts', { method: 'POST', headers: headers, body: params.toString(), credentials: 'same-origin' })
+            .then(function (r) {
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              return r.json();
+            })
+            .then(function (data) {
+              if (!data || !Array.isArray(data.conflicts)) throw new Error('invalid response');
+              if (data.conflicts.length) {
+                self._pendingFiles = files;
+                self.conflictNames = data.conflicts.slice(0, 20);
+                self.conflictPolicy = 'rename';
+                self.rememberModalTrigger();
+                self.conflictOpen = true;
+                self.$nextTick(function () {
+                  var radio = document.querySelector('#upload-conflict-form input[type="radio"]:checked');
+                  if (radio) radio.focus();
+                });
+              } else {
+                self.startUpload(files, 'rename');
+              }
+            })
+            .catch(function () {
+              WRA.showToast(self.T.uploadConflictCheckFailed, 'error');
+            })
+            .then(function () { self.uploadChecking = false; }, function () { self.uploadChecking = false; });
+        },
+        startUpload: function (files, policy) {
+          if (!files || !files.length) return;
+          var input = document.getElementById('upload-input'), form = document.getElementById('upload-form');
+          if (!input || !form) return;
+          var policyEl = form.querySelector('input[name="conflict"]');
+          if (policyEl) policyEl.value = policy || 'rename';
+          var d = new DataTransfer();
+          files.forEach(function (f) { d.items.add(f); });
+          input.files = d.files;
+          if (form.requestSubmit) form.requestSubmit();
+          else htmx.trigger(form, 'submit');
+        },
+        confirmUploadConflict: function () {
+          var files = this._pendingFiles;
+          var policy = this.conflictPolicy || 'rename';
+          this.conflictOpen = false;
+          this.conflictNames = [];
+          this._pendingFiles = null;
+          this.restoreModalFocus();
+          if (files && files.length) this.startUpload(files, policy);
+        },
+        cancelUploadConflict: function () {
+          this.conflictOpen = false;
+          this.conflictNames = [];
+          this._pendingFiles = null;
+          this.restoreModalFocus();
+        },
+        // 兼容拖拽/粘贴等旧调用名
+        submitUploadFiles: function (files) { this.prepareUpload(files); },
+        dropEnter: function () {
+          if (this.isReadonly) return;
+          this.dropDepth++;
+          this.dropHover = true;
+        },
+        dropLeave: function () {
+          if (--this.dropDepth <= 0) { this.dropDepth = 0; this.dropHover = false; }
+        },
+        dropFiles: function (e) {
+          this.dropDepth = 0;
+          this.dropHover = false;
+          if (this.isReadonly || !e.dataTransfer) return;
+          var self = this;
+          var plain = Array.from(e.dataTransfer.files || []);
+          var items = e.dataTransfer.items ? Array.from(e.dataTransfer.items) : [];
+          var entries = items.map(function (it) {
+            return it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+          }).filter(Boolean);
+          if (!entries.length) { self.prepareUpload(plain); return; }
+          Promise.all(entries.map(function (en) { return readEntriesDeep(en, []); })).then(function (lists) {
+            var merged = lists.reduce(function (a, b) { return a.concat(b); }, []);
+            self.prepareUpload(merged.length ? merged : plain);
+          }, function () { self.prepareUpload(plain); });
+        },
+
+        // ---- 模态 ----
+        rememberModalTrigger: function () {
+          this._modalTrigger = document.activeElement;
+        },
+        restoreModalFocus: function () {
+          var target = this._modalTrigger;
+          this._modalTrigger = null;
+          if (target && target.focus && document.contains(target)) {
+            try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+          }
+        },
+        openMkdir: function () {
+          this.rememberModalTrigger();
+          this.mkdirName = '';
+          this.mkdirOpen = true;
+          this.$nextTick(function () {
+            var input = document.getElementById('mkdir-name');
+            if (input) input.focus();
+          });
+        },
+        closeMkdir: function () {
+          this.mkdirOpen = false;
+          this.restoreModalFocus();
+        },
+        openRename: function (path, name, isDir) {
+          this.rememberModalTrigger();
+          this.renamePath = path || '';
+          this.renameName = name || '';
+          this.renameOld = name || '';
+          this.renameOpen = true;
+          this.$nextTick(function () {
+            var input = document.getElementById('rename-name');
+            if (!input) return;
+            input.focus();
+            var value = input.value || '';
+            var dot = value.lastIndexOf('.');
+            if (!isDir && dot > 0) input.setSelectionRange(0, dot);
+            else input.select();
+          });
+        },
+        closeRename: function () {
+          this.renameOpen = false;
+          this.restoreModalFocus();
+        },
+        openDelete: function (path, name, isDir) {
+          this.rememberModalTrigger();
+          this.delPath = path || '';
+          this.delName = name || '';
+          this.delIsDir = !!isDir;
+          this.delConfirmName = '';
+          this.delOpen = true;
+          this.$nextTick(function () {
+            var target = document.getElementById(isDir ? 'delete-confirm-name' : 'delete-submit');
+            if (target) target.focus();
+          });
+        },
+        closeDelete: function () {
+          this.delOpen = false;
+          this.restoreModalFocus();
+        },
+      };
     });
 
-    // ---- OOB 刷新后：恢复勾选 + 重绑工具栏 ----
-    document.body.addEventListener('htmx:oobAfterSwap', function (e) {
-      var id = e.detail && e.detail.target && e.detail.target.id;
-      if (id === 'file-main') {
-        restoreChecks();
-        bindToolbar();
-        rememberLastDir();
-      }
-      if (id === 'recent-panel') refreshFavIcon();
+    // 文本预览：查找高亮、换行/字号、复制本页、页码跳转
+    Alpine.data('previewViewer', function () {
+      return {
+        T: T,
+        path: '', page: 1, pages: 1, pageInput: 1,
+        query: '', matches: 0, activeMatch: 0,
+        wrap: true, fontSize: 13,
+        _source: [], _marks: [],
+        init: function () {
+          this.path = this.$el.dataset.path || '';
+          this.page = parseInt(this.$el.dataset.page, 10) || 1;
+          this.pages = parseInt(this.$el.dataset.pages, 10) || 1;
+          this.pageInput = this.page;
+          try {
+            var f = parseInt(localStorage.getItem('wra_pv_font'), 10);
+            if (f >= 10 && f <= 22) this.fontSize = f;
+            if (localStorage.getItem('wra_pv_wrap') === '0') this.wrap = false;
+          } catch (err) { /* 忽略 */ }
+          this._source = Array.from(this.$el.querySelectorAll('.wra-pv-text')).map(function (el) { return el.textContent; });
+          this._marks = [];
+          var self = this;
+          // 通过响应式 watch 触发查找，确保拿到的是 x-model 更新后的最新 query
+          this.$watch('query', function () { self.runSearch(); });
+        },
+        get matchLabel() {
+          if (!String(this.query || '').trim()) return '';
+          if (!this.matches) return this.T.noMatches;
+          return this.T.matchCount.replace('{i}', this.activeMatch + 1).replace('{n}', this.matches);
+        },
+        runSearch: function () {
+          var els = this.$el.querySelectorAll('.wra-pv-text');
+          var q = String(this.query || '').trim();
+          var lower = q.toLowerCase();
+          var marks = [];
+          for (var i = 0; i < els.length; i++) {
+            var el = els[i];
+            var source = this._source[i] || '';
+            el.textContent = '';
+            if (!q) { el.textContent = source; continue; }
+            var lowerSource = source.toLowerCase();
+            var pos = 0, found;
+            while ((found = lowerSource.indexOf(lower, pos)) !== -1) {
+              if (found > pos) el.appendChild(document.createTextNode(source.slice(pos, found)));
+              var mark = document.createElement('mark');
+              mark.className = 'wra-pv-hit';
+              mark.textContent = source.slice(found, found + q.length);
+              el.appendChild(mark);
+              marks.push(mark);
+              pos = found + q.length;
+            }
+            if (pos < source.length) el.appendChild(document.createTextNode(source.slice(pos)));
+          }
+          this._marks = marks;
+          this.matches = marks.length;
+          this.activeMatch = 0;
+          if (marks.length) this.setActive(0);
+        },
+        setActive: function (idx) {
+          if (!this._marks.length) return;
+          var n = this._marks.length;
+          idx = ((idx % n) + n) % n;
+          for (var i = 0; i < n; i++) this._marks[i].classList.toggle('is-current', i === idx);
+          this.activeMatch = idx;
+          try { this._marks[idx].scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) { /* 忽略 */ }
+        },
+        nextMatch: function (delta) {
+          if (!this._marks.length) {
+            if (String(this.query || '').trim()) this.runSearch();
+            return;
+          }
+          this.setActive(this.activeMatch + delta);
+        },
+        toggleWrap: function () {
+          this.wrap = !this.wrap;
+          try { localStorage.setItem('wra_pv_wrap', this.wrap ? '1' : '0'); } catch (err) { /* 忽略 */ }
+        },
+        changeFont: function (delta) {
+          this.fontSize = Math.max(10, Math.min(22, this.fontSize + delta));
+          try { localStorage.setItem('wra_pv_font', String(this.fontSize)); } catch (err) { /* 忽略 */ }
+        },
+        copyPage: function () {
+          var self = this;
+          if (!window.WRA || !WRA.copyToClipboard) return;
+          WRA.copyToClipboard(this._source.join('\n')).then(function () {
+            WRA.showToast(self.T.copied, 'success');
+          }, function () {
+            WRA.showToast(self.T.copyFailed, 'error');
+          });
+        },
+        gotoPage: function (n) {
+          var p = parseInt(n, 10);
+          if (!isFinite(p)) return;
+          p = Math.max(1, Math.min(this.pages, p));
+          if (p === this.page) { this.pageInput = this.page; return; }
+          var body = document.getElementById('preview-body');
+          if (body) body.classList.add('wra-loading');
+          htmx.ajax('GET', '/files/preview', {
+            source: '#preview-request-source',
+            values: { path: this.path, page: p },
+            target: '#preview-body', swap: 'innerHTML',
+          }).then(function () {
+            if (body) body.classList.remove('wra-loading');
+          }, function () {
+            if (body) body.classList.remove('wra-loading');
+          });
+        },
+      };
     });
 
-    // ---- 模态填充 ----
-    function fillSortOrder(form) {
-      form.querySelector('[name=sort]').value = val('cur-sort');
-      form.querySelector('[name=order]').value = val('cur-order');
-    }
-
-    var mkdirModal = $('modal-mkdir'), mkdirForm = $('mkdir-form');
-    if (mkdirModal) {
-      mkdirModal.addEventListener('show.bs.modal', function (e) {
-        if (!e.relatedTarget) return;
-        mkdirForm.querySelector('[name=path]').value = currentDir();
-        fillSortOrder(mkdirForm);
-        mkdirForm.querySelector('[name=name]').value = '';
-      });
-    }
-
-    var renameModal = $('modal-rename'), renameForm = $('rename-form');
-    if (renameModal) {
-      renameModal.addEventListener('show.bs.modal', function (e) {
-        var btn = e.relatedTarget;
-        if (!btn) return;
-        renameForm.querySelector('[name=path]').value = btn.dataset.path;
-        renameForm.querySelector('[name=name]').value = btn.dataset.name || '';
-        fillSortOrder(renameForm);
-        $('rename-old').textContent = T.originalName + (btn.dataset.name || '');
-      });
-    }
-
-    var delModal = $('modal-delete'), delForm = $('delete-form'),
-        delInput = $('del-confirm-input'), delBtn = $('del-confirm-btn');
-    if (delModal) {
-      delModal.addEventListener('show.bs.modal', function (e) {
-        var btn = e.relatedTarget;
-        if (!btn) return;
-        delForm.querySelector('[name=path]').value = btn.dataset.path;
-        fillSortOrder(delForm);
-        delForm.querySelector('[name=confirmName]').value = '';
-        $('del-name').textContent = btn.dataset.name || '';
-        var isDir = btn.dataset.isdir === '1';
-        $('del-confirm-block').classList.toggle('d-none', !isDir);
-        delBtn.disabled = isDir; // 目录必须输名后才能点
-      });
-      delInput.addEventListener('input', function () {
-        delBtn.disabled = delInput.value.trim() !== ($('del-name').textContent || '').trim();
-      });
-    }
-
-    // 操作成功后关闭所属模态
-    [mkdirForm, renameForm, delForm].forEach(function (f) {
-      if (!f) return;
-      f.addEventListener('htmx:afterRequest', function (e) {
-        if (e.detail.successful) {
-          var modalEl = f.closest('.modal');
-          var inst = modalEl && window.bootstrap && bootstrap.Modal.getInstance(modalEl);
-          if (inst) inst.hide();
-        }
-      });
+    // 图片预览：缩放 / 旋转 / 适应窗口
+    Alpine.data('previewImage', function () {
+      return {
+        T: T, zoom: 100, rotation: 0, fit: true,
+        zoomIn: function () { this.fit = false; this.zoom = Math.min(400, this.zoom + 25); },
+        zoomOut: function () { this.fit = false; this.zoom = Math.max(25, this.zoom - 25); },
+        rotate: function () { this.rotation = (this.rotation + 90) % 360; },
+        fitImage: function () { this.fit = true; this.zoom = 100; this.rotation = 0; },
+      };
     });
 
-    // ---- 预览模态：轻量自管控制器（Tabler 样式 + 纯 JS，不走 Bootstrap data-api） ----
-    // tabler.min.js 不导出 Modal 类；且模态标记位于 .page 内，.page 的入场动画会创建
-    // 层叠上下文把模态压到 body 直挂的 .modal-backdrop 之下（遮罩盖住模态=页面假死）。
-    // 因此：打开前把模态提升为 body 直接子节点，并完全自行管理显示/遮罩/ESC/关闭
-    var previewModal = $('preview-modal');
-    var previewBackdrop = null;
-    var previewPrevFocus = null;
-
-    // 提升到 body 层级，摆脱祖先层叠上下文（幂等）
-    if (previewModal && previewModal.parentElement !== document.body) {
-      document.body.appendChild(previewModal);
-    }
-
-    function openPreviewModal() {
-      if (!previewModal || previewModal.classList.contains('show')) return; // 换页重复 swap 无需重复打开
-      previewPrevFocus = document.activeElement;
-      previewBackdrop = document.createElement('div');
-      previewBackdrop.className = 'modal-backdrop fade show';
-      document.body.appendChild(previewBackdrop);
-      previewModal.style.display = 'block';
-      previewModal.removeAttribute('aria-hidden');
-      previewModal.setAttribute('aria-modal', 'true');
-      document.body.classList.add('modal-open');
-      document.body.style.overflow = 'hidden';
-      void previewModal.offsetHeight; // 强制 reflow，让 .show 过渡生效
-      previewModal.classList.add('show');
-      previewModal.focus();
-    }
-
-    function closePreviewModal() {
-      if (!previewModal || !previewModal.classList.contains('show')) return;
-      previewModal.classList.remove('show');
-      // 等 200ms 淡出过渡结束后再隐藏与清理（过渡期间再触发是无害 no-op）
-      setTimeout(function () {
-        previewModal.style.display = 'none';
-        previewModal.setAttribute('aria-hidden', 'true');
-        previewModal.removeAttribute('aria-modal');
-        if (previewBackdrop) { previewBackdrop.remove(); previewBackdrop = null; }
-        document.body.classList.remove('modal-open');
-        document.body.style.overflow = '';
-        if (previewPrevFocus && previewPrevFocus.focus) previewPrevFocus.focus();
-        previewPrevFocus = null;
-      }, 200);
-    }
-
-    // ESC / 关闭按钮 / 点击模态外暗区（遮罩）关闭
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && previewModal.classList.contains('show')) {
-        e.preventDefault();
-        closePreviewModal();
-      }
-    });
-    previewModal.addEventListener('click', function (e) {
-      if (e.target === previewModal || (e.target.closest && e.target.closest('[data-preview-close]'))) {
-        closePreviewModal();
-      }
+    // 压缩包条目过滤（仅遍历已渲染的前 200 项，不请求服务端）
+    Alpine.data('previewZip', function () {
+      return {
+        q: '', empty: false,
+        applyFilter: function () {
+          var kw = String(this.q || '').trim().toLowerCase();
+          var rows = this.$el.querySelectorAll('tr[data-zip-name]');
+          var visible = 0;
+          for (var i = 0; i < rows.length; i++) {
+            var show = !kw || rows[i].dataset.zipName.indexOf(kw) !== -1;
+            rows[i].style.display = show ? '' : 'none';
+            if (show) visible++;
+          }
+          this.empty = !!kw && visible === 0;
+        },
+      };
     });
 
-    // ---- 压缩/打包确认模态（自管理模式，同 preview-modal：提升 body、手动遮罩/ESC/关闭） ----
-    // 所有压缩/打包入口（工具栏压缩选中、打包下载、行菜单单文件压缩）先经此确认，禁止直接触发
-    var confirmModal = $('confirm-zip-modal');
-    var confirmBackdrop = null;
-    var confirmPrevFocus = null;
-    var confirmAction = null;
-
-    // 提升到 body 层级，摆脱祖先层叠上下文（幂等）
-    if (confirmModal && confirmModal.parentElement !== document.body) {
-      document.body.appendChild(confirmModal);
-    }
-
-    // 条目摘要：显示前 5 个文件名，超出部分折叠为"等 {n} 项"
-    function baseName(p) {
-      return String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop();
-    }
-    function summarizePaths(paths) {
-      var names = paths.slice(0, 5).map(baseName).join(', ');
-      if (paths.length > 5) names += T.confirmMore.replace('{n}', paths.length - 5);
-      return names;
-    }
-
-    function openZipConfirm(title, msg, itemsText, onOk) {
-      if (!confirmModal || confirmModal.classList.contains('show')) return;
-      $('confirm-zip-title').textContent = title;
-      $('confirm-zip-msg').textContent = msg;
-      $('confirm-zip-items').textContent = itemsText;
-      confirmAction = onOk;
-      confirmPrevFocus = document.activeElement;
-      confirmBackdrop = document.createElement('div');
-      confirmBackdrop.className = 'modal-backdrop fade show';
-      document.body.appendChild(confirmBackdrop);
-      confirmModal.style.display = 'block';
-      confirmModal.removeAttribute('aria-hidden');
-      confirmModal.setAttribute('aria-modal', 'true');
-      document.body.classList.add('modal-open');
-      document.body.style.overflow = 'hidden';
-      void confirmModal.offsetHeight; // 强制 reflow，让 .show 过渡生效
-      confirmModal.classList.add('show');
-      $('confirm-zip-btn').focus();
-    }
-
-    function closeZipConfirm() {
-      if (!confirmModal || !confirmModal.classList.contains('show')) return;
-      confirmModal.classList.remove('show');
-      confirmAction = null;
-      setTimeout(function () {
-        confirmModal.style.display = 'none';
-        confirmModal.setAttribute('aria-hidden', 'true');
-        confirmModal.removeAttribute('aria-modal');
-        if (confirmBackdrop) { confirmBackdrop.remove(); confirmBackdrop = null; }
-        document.body.classList.remove('modal-open');
-        document.body.style.overflow = '';
-        if (confirmPrevFocus && confirmPrevFocus.focus) confirmPrevFocus.focus();
-        confirmPrevFocus = null;
-      }, 200);
-    }
-
-    // 确认按钮：关闭模态后执行动作（模态不随 OOB 刷新重建，绑定一次即可）
-    $('confirm-zip-btn').addEventListener('click', function () {
-      var fn = confirmAction;
-      closeZipConfirm();
-      if (fn) fn();
+    // 固定任务中心：统计 #task-panel 中的任务卡数量，新任务开始时自动展开
+    Alpine.data('taskCenter', function () {
+      return {
+        T: T,
+        total: 0,
+        running: 0,
+        open: false,
+        init: function () {
+          var self = this;
+          function sync(autoOpen) {
+            var panel = document.getElementById('task-panel');
+            if (!panel) return;
+            var prevTotal = self.total;
+            var prevRunning = self.running;
+            self.total = panel.querySelectorAll('[data-task-id]').length;
+            self.running = panel.querySelectorAll('[data-task-status="pending"], [data-task-status="running"]').length;
+            if (!self.total) { self.open = false; return; }
+            if (autoOpen && ((prevTotal === 0 && self.total > 0) || self.running > prevRunning)) self.open = true;
+          }
+          this.$el.addEventListener('htmx:afterSwap', function (e) {
+            var detail = e.detail || {};
+            // SSE 扩展的 afterSwap 只有 elt=#task-panel，detail.target 为空
+            var node = detail.target || detail.elt;
+            if (node && node.id === 'task-panel') sync(true);
+          });
+          this.$el.addEventListener('htmx:oobAfterSwap', function (e) {
+            var target = e.detail && e.detail.target;
+            if (target && target.id === 'task-panel') sync(true);
+          });
+          this.$nextTick(function () {
+            sync(false);
+            if (self.running > 0) self.open = true;
+          });
+        },
+      };
     });
-    // ESC / 关闭按钮 / 点击暗区取消
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && confirmModal.classList.contains('show')) {
-        e.preventDefault();
-        closeZipConfirm();
-      }
-    });
-    confirmModal.addEventListener('click', function (e) {
-      if (e.target === confirmModal || (e.target.closest && e.target.closest('[data-confirm-zip-close]'))) {
-        closeZipConfirm();
-      }
-    });
-
-    // 提交压缩请求（工具栏选中与行菜单单文件共用）
-    function submitCompress(paths) {
-      var form = $('compress-form');
-      var html = '<input type="hidden" name="sort" value="' + esc(val('cur-sort')) + '">' +
-                 '<input type="hidden" name="order" value="' + esc(val('cur-order')) + '">';
-      paths.forEach(function (p) {
-        html += '<input type="hidden" name="paths" value="' + esc(p) + '">';
-      });
-      form.innerHTML = html;
-      if (form.requestSubmit) form.requestSubmit();
-      else htmx.trigger(form, 'submit');
-    }
-
-    // 行菜单单文件压缩（file-rows 按钮无 hx-post，经确认后提交；document 委托一次绑定）
-    document.addEventListener('click', function (e) {
-      var btn = e.target.closest && e.target.closest('.file-compress-one');
-      if (!btn) return;
-      var p = btn.dataset.path;
-      if (!p) return;
-      openZipConfirm(T.compressConfirmTitle,
-        T.compressConfirmMsg.replace('{n}', 1),
-        baseName(p),
-        function () { submitCompress([p]); });
-    });
-
-    // 成功：htmx 把内容 swap 进 #preview-body 后，才打开模态（失败路径不会触发，模态根本不出现）
-    document.body.addEventListener('htmx:afterSwap', function (e) {
-      var t = e.detail && e.detail.target;
-      if (t && t.id === 'preview-body') openPreviewModal();
-    });
-
-    // 失败：直接 toast 报错，模态从未打开过，无需关闭
-    // 标记 wraHandled 后跳过 app.js 的全局 responseError toast，避免双重提示
-    document.body.addEventListener('htmx:responseError', function (e) {
-      var p = e.detail && e.detail.requestConfig && e.detail.requestConfig.path;
-      if (typeof p === 'string' && p.indexOf('/files/preview') === 0) {
-        var xhr = e.detail && e.detail.xhr;
-        var msg = decodeURIComponent(xhr && xhr.getResponseHeader('X-WRA-Error') || '') ||
-          'HTTP ' + (xhr && xhr.status || '?');
-        toast(T.previewFailed + msg, 'error');
-        e.detail.wraHandled = true;
-      }
-    });
-    // 网络异常（断网/服务重启）同样 toast
-    document.body.addEventListener('htmx:sendError', function (e) {
-      var p = e.detail && e.detail.requestConfig && e.detail.requestConfig.path;
-      if (typeof p === 'string' && p.indexOf('/files/preview') === 0) {
-        toast(T.previewNetError, 'error');
-        e.detail.wraHandled = true;
-      }
-    });
-
-    // 初始化：app.js 在页面底部同步加载，DOMContentLoaded 时 WRA 一定就绪
-    function init() {
-      restoreChecks();
-      renderFavs();
-      refreshFavIcon();
-      bindToolbar();
-      rememberLastDir();
-    }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-    else init();
-  })();
+  });
 </script>
 
 <%- include('../layouts/layout-bottom') %>

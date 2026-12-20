@@ -19,7 +19,8 @@
         <% if (role !== 'readonly') { %>
         <button type="button" class="btn btn-sm btn-outline-<%= p.on ? 'danger' : 'success' %> fw-prof-toggle"
                 data-name="<%= p.name %>" data-on="<%= p.on ? '1' : '0' %>"
-                title="<%= p.on ? t('fw.profOffTitle') : t('fw.profOnTitle') %>">
+                title="<%= p.on ? t('fw.profOffTitle') : t('fw.profOnTitle') %>"
+                @click="askProfile($el.dataset.name, $el.dataset.on === '1')">
           <i class="ti <%= p.on ? 'ti-shield-off' : 'ti-shield-check' %>"></i>
         </button>
         <% } %>
@@ -75,12 +76,14 @@
           <td class="text-end text-nowrap">
             <button type="button" class="btn btn-sm btn-outline-<%= r.on ? 'secondary' : 'success' %> fw-toggle"
                     data-id="<%= r.id %>" data-name="<%= r.name %>" data-on="<%= r.on ? '1' : '0' %>"
-                    title="<%= r.on ? t('fw.toggleOff') : t('fw.toggleOn') %>">
+                    title="<%= r.on ? t('fw.toggleOff') : t('fw.toggleOn') %>"
+                    @click="toggleRule($el.dataset.id, $el.dataset.name, $el.dataset.on === '1')">
               <i class="ti <%= r.on ? 'ti-player-pause' : 'ti-player-play' %>"></i>
             </button>
             <button type="button" class="btn btn-sm btn-outline-danger fw-del"
                     data-id="<%= r.id %>" data-name="<%= r.name %>"
-                    title="<%= t('fw.deleteRule') %>"><i class="ti ti-trash"></i></button>
+                    title="<%= t('fw.deleteRule') %>"
+                    @click="askDelete($el.dataset.id, $el.dataset.name)"><i class="ti ti-trash"></i></button>
           </td>
           <% } %>
         </tr>

@@ -1,5 +1,12 @@
-<%# 浏览刷新复合片段（POST /files/browse 响应）：主区 OOB + 最近访问 OOB %>
-<div id="file-main" hx-swap-oob="true">
+<%# 浏览刷新复合片段（POST /files/browse 响应）：主区 OOB + 最近访问 OOB
+    #file-main 的拖拽/提示绑定须与页面初始渲染（files.ejs）完全一致，重建后由 Alpine 重新挂载 %>
+<div id="file-main" hx-swap-oob="true"
+     :title="isReadonly ? null : T.dropHere"
+     :class="dropHover ? 'wra-dropzone' : ''"
+     @dragenter.prevent="dropEnter()"
+     @dragover.prevent
+     @dragleave="dropLeave()"
+     @drop.prevent="dropFiles($event)">
   <%- include('file-card') %>
 </div>
 <div id="recent-panel" hx-swap-oob="true">

@@ -14,17 +14,21 @@
 
 <% if (role !== 'readonly') { %>
 <div class="d-flex flex-wrap gap-2 align-items-center px-3 pt-2" id="svc-batch-bar">
-  <span class="badge bg-blue-lt"><%= t('services.selectHint').replace('{n}', '0') %></span>
-  <button type="button" class="btn btn-sm btn-outline-success" data-batch="start" disabled>
+  <span class="badge bg-blue-lt" x-text="T.sel.replace('{n}', String(sel.length))"><%= t('services.selectHint').replace('{n}', '0') %></span>
+  <button type="button" class="btn btn-sm btn-outline-success" :disabled="!sel.length || sel.length > 20"
+          @click="askBatch('start')">
     <i class="ti ti-player-play me-1"></i><%= t('services.batchStart') %>
   </button>
-  <button type="button" class="btn btn-sm btn-outline-secondary" data-batch="stop" disabled>
+  <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="!sel.length || sel.length > 20"
+          @click="askBatch('stop')">
     <i class="ti ti-player-stop me-1"></i><%= t('services.batchStop') %>
   </button>
-  <button type="button" class="btn btn-sm btn-outline-azure" data-batch="restart" disabled>
+  <button type="button" class="btn btn-sm btn-outline-azure" :disabled="!sel.length || sel.length > 20"
+          @click="askBatch('restart')">
     <i class="ti ti-refresh me-1"></i><%= t('services.batchRestart') %>
   </button>
-  <button type="button" class="btn btn-sm btn-outline-danger" data-batch="disable" disabled>
+  <button type="button" class="btn btn-sm btn-outline-danger" :disabled="!sel.length || sel.length > 20"
+          @click="askBatch('disable')">
     <i class="ti ti-ban me-1"></i><%= t('services.batchDisable') %>
   </button>
 </div>
@@ -35,7 +39,13 @@
     <thead>
       <tr>
         <% if (role !== 'readonly') { %>
-        <th style="width:2%" class="text-center"><input type="checkbox" id="svc-sel-all" class="form-check-input m-0"></th>
+        <th style="width:2%" class="text-center">
+          <input type="checkbox" id="svc-sel-all" class="form-check-input m-0"
+                 data-count="<%= services.length %>"
+                 data-names="<%= JSON.stringify(services.map(function (s) { return s.Name; })) %>"
+                 :checked="sel.length > 0 && sel.length === Number($el.dataset.count)"
+                 @change="toggleAll($el.checked, JSON.parse($el.dataset.names || '[]'))">
+        </th>
         <% } %>
         <th><%= t('services.colService') %></th>
         <th style="width:9%"><%= t('services.colState') %></th>
@@ -60,7 +70,8 @@
       %>
       <tr>
         <% if (role !== 'readonly') { %>
-        <td class="text-center"><input type="checkbox" class="form-check-input m-0 svc-sel" data-name="<%= s.Name %>"></td>
+        <td class="text-center"><input type="checkbox" class="form-check-input m-0 svc-sel" value="<%= s.Name %>"
+                                      data-name="<%= s.Name %>" x-model="sel"></td>
         <% } %>
         <td>
           <div class="d-flex align-items-center text-truncate">
@@ -85,27 +96,31 @@
           <div class="btn-group btn-group-sm" role="group">
             <% if (!running) { %>
             <button type="button" class="btn btn-outline-success svc-act" title="<%= t('services.actStart') %>"
-                    data-action="start" data-name="<%= s.Name %>">
+                    data-action="start" data-name="<%= s.Name %>"
+                    @click="askAct($el.dataset.action, '', $el.dataset.name)">
               <i class="ti ti-player-play"></i>
             </button>
             <% } else { %>
             <button type="button" class="btn btn-outline-secondary svc-act" title="<%= t('services.actStop') %>"
-                    data-action="stop" data-name="<%= s.Name %>">
+                    data-action="stop" data-name="<%= s.Name %>"
+                    @click="askAct($el.dataset.action, '', $el.dataset.name)">
               <i class="ti ti-player-stop"></i>
             </button>
             <button type="button" class="btn btn-outline-azure svc-act" title="<%= t('services.actRestart') %>"
-                    data-action="restart" data-name="<%= s.Name %>">
+                    data-action="restart" data-name="<%= s.Name %>"
+                    @click="askAct($el.dataset.action, '', $el.dataset.name)">
               <i class="ti ti-refresh"></i>
             </button>
             <% } %>
             <div class="btn-group" role="group">
               <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" title="<%= t('services.actMode') %>">
-                <i class="ti ti-toggle-left-right"></i>
+                <i class="ti ti-switch-horizontal"></i>
               </button>
               <div class="dropdown-menu dropdown-menu-end">
                 <% ['auto', 'manual', 'disabled'].forEach(function (m) { %>
                 <button type="button" class="dropdown-item svc-act <%= m === modeShort ? 'active' : '' %>"
-                        data-action="mode" data-mode="<%= m %>" data-name="<%= s.Name %>">
+                        data-action="mode" data-mode="<%= m %>" data-name="<%= s.Name %>"
+                        @click="askAct($el.dataset.action, $el.dataset.mode, $el.dataset.name)">
                   <i class="ti <%= m === 'auto' ? 'ti-clock-bolt' : (m === 'manual' ? 'ti-hand-click' : 'ti-ban') %> me-1"></i>
                   <%= m === 'auto' ? t('services.modeAuto') : (m === 'manual' ? t('services.modeManual') : t('services.modeDisabled')) %>
                   <% if (m === modeShort) { %><i class="ti ti-check ms-1"></i><% } %>
@@ -113,7 +128,8 @@
                 <% }); %>
                 <div class="dropdown-divider"></div>
                 <button type="button" class="dropdown-item text-danger svc-act"
-                        data-action="uninstall" data-name="<%= s.Name %>">
+                        data-action="uninstall" data-name="<%= s.Name %>"
+                        @click="askAct($el.dataset.action, '', $el.dataset.name)">
                   <i class="ti ti-trash me-1"></i><%= t('services.uninstall') %>
                 </button>
               </div>

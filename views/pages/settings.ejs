@@ -1,4 +1,13 @@
 <%- include('../layouts/layout-top') %>
+<%
+  // 页面文案以 JSON 注入，避免在 JS 字符串里做 HTML 转义
+  const I18N = {
+    qaNamePlaceholder: t('settings.qaNamePlaceholder'),
+    qaPathPlaceholder: t('settings.qaPathPlaceholder'),
+    qaDeleteRow: t('settings.qaDeleteRow'),
+  };
+%>
+<script type="application/json" id="settings-i18n"><%- jsonForScript(I18N) %></script>
 
 <div class="page-header d-print-none mb-3">
   <div class="row align-items-center g-2">
@@ -13,43 +22,46 @@
   <%- include('../partials/settings-form') %>
 </div>
 
-<script>
-  /* 设置页交互：快速访问动态增删行 */
-  (function () {
-    'use strict';
-    var rows = document.getElementById('qa-rows');
-    var addBtn = document.getElementById('qa-add');
-    if (!rows || !addBtn) return;
+<script nonce="<%= nonce %>">
+  // 页面组件：快速访问动态增删行由 Alpine 声明式维护（x-for），保存仍走表单 hx-post
+  document.addEventListener('alpine:init', function () {
+    var i18n = JSON.parse(document.getElementById('settings-i18n').textContent);
 
-    function rowHtml() {
-      var div = document.createElement('div');
-      div.className = 'row g-2 mb-2 qa-row';
-      div.innerHTML =
-        '<div class="col-4"><input name="label" class="form-control" placeholder="<%= t("settings.qaNamePlaceholder") %>" maxlength="50"></div>' +
-        '<div class="col-7"><input name="path" class="form-control font-monospace" placeholder="<%= t("settings.qaPathPlaceholder").replace("\\", "\\\\") %>" spellcheck="false"></div>' +
-        '<div class="col-1"><button type="button" class="btn btn-ghost-danger w-100 qa-del" title="<%= t("settings.qaDeleteRow") %>"><i class="ti ti-x"></i></button></div>';
-      return div;
-    }
+    Alpine.data('settingsPage', function () {
+      return {
+        T: i18n,
+        rows: [],
 
-    addBtn.addEventListener('click', function () {
-      rows.appendChild(rowHtml());
-      var inputs = rows.querySelectorAll('.qa-row:last-child input');
-      if (inputs.length) inputs[0].focus();
+        init: function () {
+          // 初始行来自同片段内的 JSON 数据块（OOB 刷新后组件重建，同样可读）
+          var data = this.$el.querySelector('#qa-data');
+          var list = [];
+          try { list = JSON.parse(data ? data.textContent : '[]') || []; } catch (err) { list = []; }
+          this.rows = list.length
+            ? list.map(function (q) { return { label: String(q.label || ''), path: String(q.path || '') }; })
+            : [{ label: '', path: '' }];
+        },
+
+        addRow: function () {
+          this.rows.push({ label: '', path: '' });
+          this.$nextTick(function () {
+            var box = document.getElementById('qa-rows');
+            if (!box) return;
+            var rows = box.querySelectorAll('.qa-row');
+            if (!rows.length) return;
+            var input = rows[rows.length - 1].querySelector('input');
+            if (input) input.focus();
+          });
+        },
+
+        // 至少保留一行：只剩一行时清空该行而非删除
+        removeRow: function (i) {
+          if (this.rows.length <= 1) { this.rows.splice(i, 1, { label: '', path: '' }); return; }
+          this.rows.splice(i, 1);
+        },
+      };
     });
-
-    rows.addEventListener('click', function (e) {
-      var del = e.target.closest && e.target.closest('.qa-del');
-      if (!del) return;
-      var row = del.closest('.qa-row');
-      var list = rows.querySelectorAll('.qa-row');
-      // 至少保留一行
-      if (list.length <= 1) {
-        rows.replaceChild(rowHtml(), row);
-        return;
-      }
-      row.remove();
-    });
-  })();
+  });
 </script>
 
 <%- include('../layouts/layout-bottom') %>
