@@ -1,54 +1,138 @@
-<%# 预览模态内容（locals: name, path, kind, text/url/zip/info） %>
-<%# OOB 只替换标题内部文本，保留 <span id="preview-title"> 元素本身 %>
+<%# 预览模态内容（locals: name, path, dir, kind, text/url/zip/info） %>
+<%# OOB 只替换标题内部文本与页头动作，保留模态骨架本身 %>
 <div id="preview-title-oob" hx-swap-oob="innerHTML:#preview-title"><%= name %></div>
+<span id="preview-header-actions" hx-swap-oob="innerHTML:#preview-header-actions">
+  <a class="btn btn-sm" href="/files/download?path=<%= encodeURIComponent(path) %>"
+     title="<%= t('files.download') %>" aria-label="<%= t('files.download') %>">
+    <i class="ti ti-download"></i><span class="d-none d-xl-inline ms-1"><%= t('files.download') %></span>
+  </a>
+  <% if (kind === 'text') { %>
+  <a class="btn btn-sm" href="/editor?path=<%= encodeURIComponent(path) %>"
+     title="<%= t('files.edit') %>" aria-label="<%= t('files.edit') %>">
+    <i class="ti ti-pencil"></i><span class="d-none d-xl-inline ms-1"><%= t('files.edit') %></span>
+  </a>
+  <% } %>
+  <button type="button" class="btn btn-sm" data-preview-locate data-dir="<%= dir || '' %>"
+          title="<%= t('files.taskShowInFolder') %>" aria-label="<%= t('files.taskShowInFolder') %>">
+    <i class="ti ti-folder-open"></i><span class="d-none d-xl-inline ms-1"><%= t('files.taskShowInFolder') %></span>
+  </button>
+</span>
 
 <% if (kind === 'text' && text) { %>
-  <div class="d-flex justify-content-between align-items-center mb-2 small text-secondary">
-    <span><i class="ti ti-file-text me-1"></i><%= t('files.text') %> · <%= text.sizeText %> · <%= t('files.totalLines').replace('{n}', text.totalLines) %></span>
-    <span><%= t('files.pageOf').replace('{p}', text.page).replace('{pages}', text.pages) %></span>
-  </div>
-  <pre class="wra-preview-pre"><%= text.lines.join('\n') %></pre>
-  <% if (text.pages > 1) { %>
-    <div class="d-flex justify-content-between mt-2">
-      <button class="btn btn-sm" type="button" <%= text.page > 1 ? '' : 'disabled' %>
-              hx-get="/files/preview" hx-vals="<%= JSON.stringify({ path: path, page: text.page - 1 }) %>"
-              hx-target="#preview-body" hx-swap="innerHTML">
+  <% const firstNo = typeof text.pageStart === 'number' ? text.pageStart : ((text.page - 1) * 500 + 1); %>
+  <div class="wra-pv" x-data="previewViewer()"
+       data-path="<%= path %>" data-page="<%= text.page %>" data-pages="<%= text.pages %>">
+    <div class="wra-pv-meta d-flex flex-wrap justify-content-between align-items-center gap-1 small text-secondary mb-2">
+      <span><i class="ti ti-file-text me-1"></i><%= t('files.text') %> · <%= text.sizeText %> · <%= t('files.totalLines').replace('{n}', text.totalLines) %></span>
+      <span><%= t('files.pageOf').replace('{p}', text.page).replace('{pages}', text.pages) %></span>
+    </div>
+    <div class="wra-pv-toolbar" role="toolbar" aria-label="<%= t('files.preview') %>">
+      <div class="input-group input-group-sm wra-pv-find">
+        <span class="input-group-text"><i class="ti ti-search"></i></span>
+        <input id="preview-find" type="search" class="form-control" autocomplete="off" spellcheck="false"
+               x-model="query"
+               @keydown.enter.prevent="nextMatch($event.shiftKey ? -1 : 1)"
+               :placeholder="T.findInPage" :aria-label="T.findInPage">
+        <span class="input-group-text wra-pv-matchinfo" x-text="matchLabel" aria-live="polite"></span>
+        <button class="btn" type="button" @click="nextMatch(-1)" :disabled="!matches"
+                :title="T.prevMatch" :aria-label="T.prevMatch"><i class="ti ti-chevron-up"></i></button>
+        <button class="btn" type="button" @click="nextMatch(1)" :disabled="!matches"
+                :title="T.nextMatch" :aria-label="T.nextMatch"><i class="ti ti-chevron-down"></i></button>
+      </div>
+      <div class="d-flex flex-wrap gap-1 ms-auto">
+        <button class="btn btn-sm" type="button" @click="toggleWrap()"
+                :class="wrap ? 'active' : ''" :aria-pressed="wrap" :title="T.wrapLines" :aria-label="T.wrapLines">
+          <i class="ti ti-text-wrap"></i>
+        </button>
+        <button class="btn btn-sm" type="button" @click="changeFont(-1)"
+                :title="T.fontSmaller" :aria-label="T.fontSmaller"><span aria-hidden="true">A−</span></button>
+        <button class="btn btn-sm" type="button" @click="changeFont(1)"
+                :title="T.fontLarger" :aria-label="T.fontLarger"><span aria-hidden="true">A+</span></button>
+        <button class="btn btn-sm" type="button" @click="copyPage()"
+                :title="T.copyPage" :aria-label="T.copyPage">
+          <i class="ti ti-copy"></i><span class="d-none d-xxl-inline ms-1" x-text="T.copyPage"></span>
+        </button>
+      </div>
+    </div>
+    <div class="wra-pv-scroll" x-ref="scroll" tabindex="0"
+         :class="{ 'is-nowrap': !wrap }" :style="'--wra-pv-font:' + fontSize + 'px'">
+      <div class="wra-pv-lines">
+        <% for (let i = 0; i < text.lines.length; i++) { %>
+          <div class="wra-pv-line">
+            <span class="wra-pv-ln" aria-hidden="true"><%= firstNo + i %></span>
+            <span class="wra-pv-text"><%= text.lines[i] %></span>
+          </div>
+        <% } %>
+      </div>
+    </div>
+    <% if (text.pages > 1) { %>
+    <div class="wra-pv-footer d-flex flex-wrap align-items-center gap-2 mt-2">
+      <button class="btn btn-sm" type="button" :disabled="page <= 1" @click="gotoPage(page - 1)">
         <i class="ti ti-chevron-left me-1"></i><%= t('files.prevPage') %>
       </button>
-      <button class="btn btn-sm" type="button" <%= text.page < text.pages ? '' : 'disabled' %>
-              hx-get="/files/preview" hx-vals="<%= JSON.stringify({ path: path, page: text.page + 1 }) %>"
-              hx-target="#preview-body" hx-swap="innerHTML">
+      <div class="d-flex align-items-center gap-1 mx-auto">
+        <input id="preview-page-input" type="number" min="1" class="form-control form-control-sm wra-pv-pageinput"
+               x-model.number="pageInput" :max="pages" @keydown.enter.prevent="gotoPage(pageInput)"
+               :aria-label="T.pageInputLabel" :title="T.pageInputLabel">
+        <span class="small text-secondary" x-text="'/ ' + pages"></span>
+        <button type="button" class="btn btn-sm" @click="gotoPage(pageInput)" x-text="T.goToPage"></button>
+      </div>
+      <button class="btn btn-sm" type="button" :disabled="page >= pages" @click="gotoPage(page + 1)">
         <%= t('files.nextPage') %><i class="ti ti-chevron-right ms-1"></i>
       </button>
     </div>
-  <% } %>
-<% } else if (kind === 'image') { %>
-  <div class="text-center">
-    <img class="img-fluid rounded border" src="<%= url %>" alt="<%= name %>">
+    <% } %>
   </div>
-  <div class="text-secondary small mt-2">
-    <%= t('files.imagePreview') %> · <a href="<%= url %>&dl=1"><i class="ti ti-download me-1"></i><%= t('files.downloadOriginal') %></a>
+<% } else if (kind === 'image') { %>
+  <div class="wra-pv wra-pv-image" x-data="previewImage()">
+    <div class="wra-pv-toolbar" role="toolbar" aria-label="<%= t('files.imagePreview') %>">
+      <span class="small text-secondary"><i class="ti ti-photo me-1"></i><%= t('files.imagePreview') %></span>
+      <div class="d-flex flex-wrap align-items-center gap-1 ms-auto">
+        <button class="btn btn-sm" type="button" @click="zoomOut()" :title="T.imageZoomOut" :aria-label="T.imageZoomOut"><span aria-hidden="true">−</span></button>
+        <span class="small text-secondary wra-pv-zoom" x-text="zoom + '%'"></span>
+        <button class="btn btn-sm" type="button" @click="zoomIn()" :title="T.imageZoomIn" :aria-label="T.imageZoomIn"><span aria-hidden="true">+</span></button>
+        <button class="btn btn-sm" type="button" @click="rotate()" :title="T.imageRotate" :aria-label="T.imageRotate"><i class="ti ti-rotate-clockwise"></i></button>
+        <button class="btn btn-sm" type="button" @click="fitImage()" :title="T.imageFit" :aria-label="T.imageFit"><span x-text="T.imageFit"></span></button>
+        <a class="btn btn-sm" href="<%= url %>&dl=1"><i class="ti ti-download me-1"></i><%= t('files.downloadOriginal') %></a>
+      </div>
+    </div>
+    <div class="wra-pv-image-stage" :class="{ 'is-fit': fit }">
+      <img src="<%= url %>" alt="<%= name %>"
+           :style="'width:' + zoom + '%;transform:rotate(' + rotation + 'deg)'">
+    </div>
   </div>
 <% } else if (kind === 'zip' && zip) { %>
-  <div class="small text-secondary mb-2">
-    <%= t('files.zipTotal').replace('{n}', zip.total) %><%= zip.total > zip.entries.length ? t('files.zipShownFirst').replace('{n}', zip.entries.length) : '' %>
-  </div>
-  <div class="table-responsive" style="max-height: 55vh; overflow: auto">
-    <table class="table table-sm table-vcenter">
-      <thead>
-        <tr><th><%= t('files.colEntry') %></th><th class="w-1"><%= t('files.colSize') %></th></tr>
-      </thead>
-      <tbody>
-        <% for (const en of zip.entries) { %>
-          <tr>
-            <td class="font-monospace small text-break">
-              <i class="ti <%= en.isDir ? 'ti-folder text-warning' : 'ti-file' %> me-1"></i><%= en.name %>
-            </td>
-            <td class="text-secondary text-nowrap small"><%= en.isDir ? '—' : en.sizeText %></td>
+  <div class="wra-pv" x-data="previewZip()" x-effect="applyFilter()">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <div class="small text-secondary">
+        <%= t('files.zipTotal').replace('{n}', zip.total) %><%= zip.total > zip.entries.length ? t('files.zipShownFirst').replace('{n}', zip.entries.length) : '' %>
+      </div>
+      <div class="input-group input-group-sm ms-auto wra-pv-zipfilter">
+        <span class="input-group-text"><i class="ti ti-filter"></i></span>
+        <input type="search" class="form-control" x-model="q" autocomplete="off" spellcheck="false"
+               placeholder="<%= t('files.zipFilterPh') %>" aria-label="<%= t('files.zipFilterPh') %>">
+      </div>
+    </div>
+    <div class="table-responsive wra-pv-zip-table">
+      <table class="table table-sm table-vcenter">
+        <thead>
+          <tr><th><%= t('files.colEntry') %></th><th class="w-1"><%= t('files.colSize') %></th></tr>
+        </thead>
+        <tbody>
+          <% for (const en of zip.entries) { %>
+            <tr data-zip-name="<%= en.name.toLowerCase() %>">
+              <td class="font-monospace small text-break">
+                <i class="ti <%= en.isDir ? 'ti-folder text-warning' : 'ti-file' %> me-1"></i><%= en.name %>
+              </td>
+              <td class="text-secondary text-nowrap small"><%= en.isDir ? '—' : en.sizeText %></td>
+            </tr>
+          <% } %>
+          <tr x-show="empty">
+            <td colspan="2" class="text-center text-secondary py-4"><%= t('files.zipNoMatch') %></td>
           </tr>
-        <% } %>
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
   </div>
 <% } else { %>
   <div class="empty py-4">

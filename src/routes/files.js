@@ -96,7 +96,7 @@ module.exports = async function filesRoutes(app) {
     if (st.size > readMax) throw new PathError(request.t('files.errTooLargePreview').replace('{n}', app.config.readMaxMb || 10));
     if (st.size > otherMax) throw new PathError(request.t('files.errTooBigPreview').replace('{s}', sizeText(st.size)));
     const kind = await filesystem.kindOf(full, st);
-    const data = { name: path.basename(full), path: full, kind };
+    const data = { name: path.basename(full), path: full, dir: path.dirname(full), kind };
     if (kind === 'text') {
       data.text = await filesystem.readTextPage(full, parseInt(request.query.page, 10) || 1);
     } else if (kind === 'image') {
@@ -169,12 +169,35 @@ module.exports = async function filesRoutes(app) {
     return reply.send(ar);
   });
 
+  // ---- 上传前同名检查（只返回冲突文件名，不落盘）----
+  app.post('/files/upload/conflicts', async (request, reply) => {
+    app.assertWritable(request);
+    const b = request.body || {};
+    const dir = resolveUserPath(b.path);
+    const st = await fsp.stat(dir).catch(() => null);
+    if (!st || !st.isDirectory()) throw new PathError(request.t('files.errInvalidUploadDir'));
+    let names = [];
+    try { names = JSON.parse(String(b.names || '[]')); } catch { names = []; }
+    if (!Array.isArray(names)) names = [];
+    const seen = new Set();
+    const conflicts = [];
+    for (const raw of names.slice(0, 100)) {
+      const safeName = path.basename(String(raw || '')).replace(/[\\/:*?"<>|]/g, '_');
+      if (!safeName || seen.has(safeName)) continue;
+      seen.add(safeName);
+      if (fs.existsSync(path.join(dir, safeName))) conflicts.push(safeName);
+    }
+    return reply.send({ conflicts });
+  });
+
   // ---- 上传（multipart 流式落盘）----
   app.post('/files/upload', async (request, reply) => {
     app.assertWritable(request);
     if (!request.isMultipart()) throw new PathError(request.t('files.errNotMultipart'));
     let dir = null;
-    let overwrite = false; // 覆盖同名文件（不勾选时保留旧行为：新文件自动改名 _时间戳，原文件不动）
+    let overwrite = false; // 兼容旧表单字段
+    let conflictPolicy = 'rename'; // rename（保留两者）| overwrite（覆盖）| skip（跳过同名）
+    let conflictPolicySet = false;
     const results = [];
     let overwritten = 0;
     const stamp = filesystem.stampNow();
@@ -190,6 +213,13 @@ module.exports = async function filesRoutes(app) {
         if (part.fieldname === 'overwrite') {
           overwrite = part.value === '1' || part.value === 'true' || part.value === 'on';
         }
+        if (part.fieldname === 'conflict') {
+          const policy = String(part.value || '');
+          if (policy === 'rename' || policy === 'overwrite' || policy === 'skip') {
+            conflictPolicy = policy;
+            conflictPolicySet = true;
+          }
+        }
         continue;
       }
       if (!dir) throw new PathError(request.t('files.errMissingUploadDir'));
@@ -200,7 +230,13 @@ module.exports = async function filesRoutes(app) {
       }
       let dest = path.join(dir, safeName);
       const existed = fs.existsSync(dest);
-      if (existed && !overwrite) {
+      const policy = conflictPolicySet ? conflictPolicy : (overwrite ? 'overwrite' : 'rename');
+      if (existed && policy === 'skip') {
+        part.file.resume();
+        results.push({ name: safeName, skipped: true });
+        continue;
+      }
+      if (existed && policy !== 'overwrite') {
         const ext = path.extname(safeName);
         dest = path.join(dir, `${safeName.slice(0, safeName.length - ext.length)}_${stamp}${ext}`);
       }
@@ -211,14 +247,15 @@ module.exports = async function filesRoutes(app) {
           results.push({ name: safeName, ok: false, note: request.t('files.errFileTooLarge').replace('{n}', app.config.uploadMaxMb) });
         } else {
           const st = await fsp.stat(dest);
-          if (existed && overwrite) overwritten++;
+          const wasOverwritten = existed && policy === 'overwrite';
+          if (wasOverwritten) overwritten++;
           results.push({
             name: safeName,
             ok: true,
             sizeText: sizeText(st.size),
-            overwritten: existed && overwrite,
-            renamed: existed && !overwrite,
-            savedAs: existed && !overwrite ? path.basename(dest) : null,
+            overwritten: wasOverwritten,
+            renamed: existed && policy === 'rename',
+            savedAs: existed && policy === 'rename' ? path.basename(dest) : null,
           });
         }
       } catch (e) {
@@ -230,14 +267,17 @@ module.exports = async function filesRoutes(app) {
     if (!dir) throw new PathError(request.t('files.errMissingUploadDir'));
     if (results.length === 0) throw new PathError(request.t('files.errNoFiles'));
     const okCount = results.filter((r) => r.ok).length;
-    audit(request, '上传文件', { dir, count: results.length, ok: okCount, overwritten, forceOverwrite: overwrite });
+    const skipCount = results.filter((r) => r.skipped).length;
+    const failCount = results.filter((r) => !r.ok && !r.skipped).length;
+    audit(request, '上传文件', { dir, count: results.length, ok: okCount, skipped: skipCount, overwritten, policy: conflictPolicy });
 
     const b = await browseCtx(app, request, { path: dir });
     return reply.view('partials/upload-result', {
       ...b,
       uploaded: results,
       okCount,
-      failCount: results.length - okCount,
+      failCount,
+      skipCount,
     });
   });
 

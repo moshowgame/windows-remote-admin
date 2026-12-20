@@ -17,11 +17,37 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// 关键词高亮：按原始文本定位（不区分大小写，与 grep 保持一致），再逐段转义，避免破坏 HTML 实体
+function highlightLine(raw, keyword) {
+  const text = String(raw == null ? '' : raw);
+  const kw = String(keyword || '');
+  if (!kw) return esc(text);
+  const re = new RegExp(escapeRegExp(kw), 'gi');
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m[0].length === 0) { re.lastIndex++; continue; }
+    out += esc(text.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(text.slice(last));
+}
+
+function levelOfLine(raw) {
+  const m = /\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b/i.exec(String(raw || ''));
+  if (!m) return '';
+  const level = m[1].toLowerCase();
+  return level === 'warning' ? 'warn' : level;
+}
+
 function lineHtml(raw, keyword) {
-  let out = esc(raw);
-  const k = keyword ? esc(keyword) : '';
-  if (k) out = out.split(k).join(`<mark>${k}</mark>`);
-  return `<div class="log-line">${out}</div>`;
+  const level = levelOfLine(raw);
+  return `<div class="log-line${level ? ` log-lvl-${level}` : ''}" data-lvl="${level}">${highlightLine(raw, keyword)}</div>`;
 }
 
 // 读取 [end - 512KB, end) 窗口并返回最后 maxLines 行的高亮 HTML。

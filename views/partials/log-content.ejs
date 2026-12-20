@@ -18,17 +18,52 @@
         <span class="d-none d-xl-inline ms-1" x-text="follow ? T.following : T.followPaused"></span>
       </button>
     <% } %>
-    <span class="badge bg-secondary-lt ms-2 flex-shrink-0"><%= t('logs.tailLines') %></span>
+    <span class="badge bg-secondary-lt ms-2 flex-shrink-0" x-text="T.tailLines.replace('{n}', tailLineCount)"></span>
   </div>
   <% if (!file) { %>
     <div class="card-body text-secondary"><%= t('logs.pickFromRight') %></div>
   <% } else { %>
+    <div class="wra-log-toolbar" role="toolbar" aria-label="<%= t('logs.title') %>">
+      <div class="btn-group btn-group-sm" role="group">
+        <button type="button" class="btn" :class="levelFilter === 'all' ? 'btn-primary' : 'btn-ghost-secondary'"
+                :aria-pressed="levelFilter === 'all'" @click="levelFilter = 'all'" x-text="T.levelAll"></button>
+        <button type="button" class="btn" :class="levelFilter === 'issues' ? 'btn-primary' : 'btn-ghost-secondary'"
+                :aria-pressed="levelFilter === 'issues'" @click="levelFilter = 'issues'" x-text="T.levelIssues"></button>
+        <button type="button" class="btn" :class="levelFilter === 'error' ? 'btn-primary' : 'btn-ghost-secondary'"
+                :aria-pressed="levelFilter === 'error'" @click="levelFilter = 'error'" x-text="T.levelError"></button>
+        <button type="button" class="btn" :class="levelFilter === 'warn' ? 'btn-primary' : 'btn-ghost-secondary'"
+                :aria-pressed="levelFilter === 'warn'" @click="levelFilter = 'warn'" x-text="T.levelWarn"></button>
+      </div>
+      <span class="wra-log-toolbar-sep" aria-hidden="true"></span>
+      <button type="button" class="btn btn-sm" :class="wrapLines ? 'btn-primary' : 'btn-ghost-secondary'"
+              :aria-pressed="wrapLines" :title="T.wrapLines" :aria-label="T.wrapLines" @click="toggleWrapLines()">
+        <i class="ti ti-text-wrap me-1"></i><span x-text="T.wrapLines"></span>
+      </button>
+      <button type="button" class="btn btn-sm" :class="showLineNumbers ? 'btn-primary' : 'btn-ghost-secondary'"
+              :aria-pressed="showLineNumbers" :title="T.showLineNumbers" :aria-label="T.showLineNumbers" @click="toggleLineNumbers()">
+        <span class="font-monospace me-1" aria-hidden="true">#</span><span x-text="T.showLineNumbers"></span>
+      </button>
+      <div class="btn-group btn-group-sm" role="group">
+        <button type="button" class="btn" @click="changeLogFont(-1)" :title="T.fontDecrease" :aria-label="T.fontDecrease"><span aria-hidden="true">A−</span></button>
+        <button type="button" class="btn" @click="changeLogFont(1)" :title="T.fontIncrease" :aria-label="T.fontIncrease"><span aria-hidden="true">A+</span></button>
+      </div>
+      <div class="input-group input-group-sm wra-log-time ms-auto">
+        <input id="log-jump-time" type="search" class="form-control" x-model="jumpTime"
+               @keydown.enter.prevent="jumpToTime()" :placeholder="T.jumpTimePh" :aria-label="T.jumpTimePh"
+               autocomplete="off" spellcheck="false">
+        <button type="button" class="btn" @click="jumpToTime()" :title="T.jumpTimePh" :aria-label="T.jumpTimePh">
+          <i class="ti ti-corner-down-left"></i>
+        </button>
+      </div>
+    </div>
     <div class="card-body p-0">
       <div class="wra-log-wrap">
         <div class="log-view" id="log-tail-box"
              hx-ext="sse"
              sse-connect="/logs/stream?file=<%= encodeURIComponent(file) %>&keyword=<%= encodeURIComponent(keyword || '') %>"
-             sse-swap="log-tail" hx-swap="beforeend">
+             sse-swap="log-tail" hx-swap="beforeend"
+             :class="{ 'wra-log-linenos': showLineNumbers, 'wra-log-nowrap': !wrapLines, 'wra-log-level-error': levelFilter === 'error', 'wra-log-level-warn': levelFilter === 'warn', 'wra-log-level-issues': levelFilter === 'issues' }"
+             :style="'--wra-log-font:' + fontSize + 'px'">
           <%# 大日志按需回溯：按钮吸顶，历史页插入 #log-history-anchor 内部（afterbegin 保证更早的页在上） %>
           <% if (typeof before === 'number' && before > 0) { %>
           <div class="text-center py-1 px-2">

@@ -34,6 +34,30 @@
     connectionLive: t('logs.connectionLive'),
     connectionConnecting: t('logs.connectionConnecting'),
     connectionReconnecting: t('logs.connectionReconnecting'),
+    tailLines: t('logs.tailLines'),
+    searchPlaceholder: t('logs.searchPlaceholder'),
+    searchAction: t('logs.searchAction'),
+    searchFullAction: t('logs.searchFullAction'),
+    clearKeyword: t('logs.clearKeyword'),
+    scanAdvanced: t('logs.scanAdvanced'),
+    lastDays: t('logs.lastDays'),
+    lastOneDay: t('logs.lastOneDay'),
+    scanningFiles: t('logs.scanningFiles'),
+    scan: t('logs.scan'),
+    levelAll: t('logs.levelAll'),
+    levelIssues: t('logs.levelIssues'),
+    levelError: t('logs.levelError'),
+    levelWarn: t('logs.levelWarn'),
+    wrapLines: t('logs.wrapLines'),
+    showLineNumbers: t('logs.showLineNumbers'),
+    fontDecrease: t('logs.fontDecrease'),
+    fontIncrease: t('logs.fontIncrease'),
+    jumpTimePh: t('logs.jumpTimePh'),
+    timeNotFound: t('logs.timeNotFound'),
+    keywordRequired: t('logs.keywordRequired'),
+    initialDir: dir,
+    initialPattern: pattern,
+    initialDays: days,
     keyword: keyword,
   };
 %>
@@ -51,46 +75,82 @@
 
   <div class="row g-3">
     <div class="col-lg-4 order-lg-2">
+      <div class="wra-log-files-sticky">
       <div class="card">
         <div class="card-header">
           <h3 class="card-title"><i class="ti ti-filter me-1"></i><%= t('logs.filesCard') %></h3>
         </div>
         <div class="card-body pb-2">
-          <form id="log-scan-form" hx-get="/logs/files" hx-target="#log-file-list" hx-swap="innerHTML" class="mb-2">
-            <div class="mb-2">
-              <label class="form-label small mb-1"><%= t('logs.scanDir') %></label>
-              <input name="dir" class="form-control form-control-sm font-monospace" value="<%= dir %>" spellcheck="false" autocomplete="off">
-            </div>
-            <div class="row g-2 mb-2">
-              <div class="col-7">
-                <label class="form-label small mb-1"><%= t('logs.fileNamePattern') %></label>
-                <input name="pattern" class="form-control form-control-sm font-monospace" value="<%= pattern %>" placeholder="*.log*" spellcheck="false">
-              </div>
-              <div class="col-5">
-                <label class="form-label small mb-1"><%= t('logs.recentDays') %></label>
-                <input id="log-days" name="days" type="number" min="1" max="365" class="form-control form-control-sm" value="<%= days %>">
-              </div>
-            </div>
-            <button type="submit" class="btn btn-primary btn-sm w-100">
-              <i class="ti ti-search me-1"></i><%= t('logs.scan') %>
+          <div class="small text-secondary mb-1"><%= t('logs.recentDays') %></div>
+          <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+            <template x-for="d in [1, 7, 30]" :key="d">
+              <button type="button" class="btn btn-sm"
+                      :class="Number(scanDays) === d ? 'btn-primary' : 'btn-ghost-secondary'"
+                      @click="applyDays(d)" :disabled="scanBusy"
+                      x-text="d === 1 ? T.lastOneDay : T.lastDays.replace('{n}', d)"></button>
+            </template>
+            <button type="button" class="btn btn-sm btn-ghost-secondary ms-auto"
+                    @click="scanOpen = !scanOpen" :aria-expanded="scanOpen" aria-controls="log-scan-advanced">
+              <i class="ti ti-adjustments-horizontal me-1"></i><span x-text="T.scanAdvanced"></span>
             </button>
-          </form>
-          <div>
-            <label class="form-label small mb-1"><%= t('logs.keywordHighlight') %></label>
-            <input id="log-keyword" class="form-control form-control-sm" value="<%= keyword %>"
-                   placeholder="<%= t('logs.keywordPlaceholder') %>" autocomplete="off"
-                   x-model="keyword" @keydown.enter.prevent="refreshContent()" @change="refreshContent()">
+          </div>
+          <div class="small text-secondary mb-2 text-truncate" :title="scanDir">
+            <span x-text="scanPattern + ' · ' + scanDir"></span>
+          </div>
+          <div id="log-scan-advanced" x-show="scanOpen" x-cloak>
+            <form id="log-scan-form" @submit.prevent="scanFiles()" class="mb-2">
+              <div class="mb-2">
+                <label class="form-label small mb-1" for="log-scan-dir"><%= t('logs.scanDir') %></label>
+                <input id="log-scan-dir" name="dir" class="form-control form-control-sm font-monospace" x-model="scanDir" value="<%= dir %>" spellcheck="false" autocomplete="off">
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-7">
+                  <label class="form-label small mb-1" for="log-scan-pattern"><%= t('logs.fileNamePattern') %></label>
+                  <input id="log-scan-pattern" name="pattern" class="form-control form-control-sm font-monospace" x-model="scanPattern" value="<%= pattern %>" placeholder="*.log*" spellcheck="false">
+                </div>
+                <div class="col-5">
+                  <label class="form-label small mb-1" for="log-days"><%= t('logs.recentDays') %></label>
+                  <input id="log-days" name="days" type="number" min="1" max="365" class="form-control form-control-sm" x-model.number="scanDays" value="<%= days %>">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm w-100" :disabled="scanBusy">
+                <i class="ti ti-search me-1"></i><span x-text="scanBusy ? T.scanningFiles : T.scan"></span>
+              </button>
+            </form>
           </div>
         </div>
         <div id="log-file-list" class="card-body pt-0" style="max-height: 55vh; overflow-y: auto">
           <%- include('../partials/log-file-list') %>
         </div>
       </div>
+      </div>
     </div>
 
     <div class="col-lg-8 order-lg-1">
       <%# 内容请求的统一 source：hx-sync=replace 让快速切换文件/刷新时只保留最后一次请求 %>
       <div id="logs-content-source" hx-sync="this:replace" class="d-none"></div>
+
+      <%# 统一搜索入口：同一个关键词既用于当前日志高亮，也用于全文搜索 %>
+      <div class="card mb-3 wra-log-search-card">
+        <div class="card-body py-2">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group input-group-sm flex-grow-1 wra-log-search-input">
+              <span class="input-group-text"><i class="ti ti-search"></i></span>
+              <input id="log-keyword" type="search" class="form-control font-monospace" value="<%= keyword %>"
+                     x-model="keyword" @keydown.enter.prevent="onKeywordEnter($event)"
+                     :placeholder="T.searchPlaceholder" aria-label="<%= t('logs.keyword') %>"
+                     autocomplete="off" spellcheck="false">
+              <button class="btn" type="button" @click="refreshContent()" x-text="T.searchAction"></button>
+              <button class="btn btn-primary" type="button" @click="searchFull()" x-text="T.searchFullAction"></button>
+            </div>
+            <button class="btn btn-sm btn-ghost-secondary" type="button" x-show="String(keyword || '').trim()"
+                    @click="clearKeyword()">
+              <i class="ti ti-x me-1"></i><span x-text="T.clearKeyword"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div id="log-content-region">
         <%- include('../partials/log-content') %>
       </div>
@@ -101,26 +161,21 @@
           <span class="text-secondary small ms-2"><%= t('logs.grepHint') %></span>
         </div>
         <div class="card-body">
-          <form id="grep-form" autocomplete="off" @submit.prevent="submitGrep()">
+          <form id="grep-form" autocomplete="off" @submit.prevent="searchFull()">
             <div class="row g-2 align-items-end">
-              <div class="col-md-6 col-12">
-                <label class="form-label small mb-1"><%= t('logs.keyword') %></label>
-                <input id="grep-keyword" class="form-control form-control-sm font-monospace"
-                       placeholder="<%= t('logs.keywordExample') %>" spellcheck="false" x-model="gKeyword">
-              </div>
-              <div class="col-md-2 col-4">
+              <div class="col-md-4 col-6">
                 <label class="form-label small mb-1"><%= t('logs.contextLines') %></label>
                 <input id="grep-context" type="number" min="0" max="20" value="5" class="form-control form-control-sm"
                        x-model="gContext">
               </div>
-              <div class="col-md-2 col-4">
+              <div class="col-md-4 col-6">
                 <label class="form-label small mb-1"><%= t('logs.batchLimit') %></label>
                 <input id="grep-limit" type="number" min="1" max="200" value="50" class="form-control form-control-sm"
                        x-model="gLimit">
               </div>
-              <div class="col-md-2 col-4">
+              <div class="col-md-4 col-12">
                 <button type="submit" class="btn btn-primary btn-sm w-100" id="grep-submit">
-                  <i class="ti ti-search me-1"></i><%= t('logs.search') %>
+                  <i class="ti ti-search me-1"></i><span x-text="T.searchFullAction"></span>
                 </button>
               </div>
             </div>
@@ -229,13 +284,17 @@
         follow: true,
         newLines: 0,
         connection: 'connecting',
+        tailLineCount: 0,
+        wrapLines: true, showLineNumbers: true, fontSize: 13,
+        levelFilter: 'all', jumpTime: '',
+        scanOpen: false, scanBusy: false,
+        scanDir: i18n.initialDir, scanPattern: i18n.initialPattern, scanDays: i18n.initialDays,
         _hadSseError: false,
         _tailObserver: null,
         _historyKeep: null,
         _contentPending: 0,
 
-        // Grep 搜索表单
-        gKeyword: '',
+        // Grep 搜索表单（关键词统一使用上面的 keyword）
         gContext: 5,
         gLimit: 50,
         needFile: false,
@@ -248,6 +307,12 @@
           var self = this;
           var card = document.getElementById('log-card');
           this.selectedFile = card ? (card.dataset.file || '') : '';
+          try {
+            if (localStorage.getItem('wra_log_wrap') === '0') this.wrapLines = false;
+            if (localStorage.getItem('wra_log_ln') === '0') this.showLineNumbers = false;
+            var savedFont = parseInt(localStorage.getItem('wra_log_font'), 10);
+            if (savedFont >= 11 && savedFont <= 20) this.fontSize = savedFont;
+          } catch (err) { /* 忽略 */ }
 
           // grep 响应（JSON）统一在 afterRequest 里按请求路径匹配回对应结果块
           this.$el.addEventListener('htmx:afterRequest', function (e) {
@@ -368,6 +433,57 @@
           this.newLines = 0;
           this.requestContent(file);
         },
+        onKeywordEnter: function (e) {
+          if (e && (e.ctrlKey || e.metaKey)) this.searchFull();
+          else this.refreshContent();
+        },
+        searchFull: function () {
+          var keyword = String(this.keyword || '').trim();
+          if (!keyword) {
+            if (window.WRA) WRA.showToast(this.T.keywordRequired, 'warning');
+            var input = document.getElementById('log-keyword');
+            if (input) input.focus();
+            return;
+          }
+          this.refreshContent();
+          this.submitGrep();
+        },
+        clearKeyword: function () {
+          this.keyword = '';
+          this.blocks = this.blocks.filter(function (b) { return b.pinned; });
+          this.needFile = false;
+          this.refreshContent();
+        },
+
+        // ---- 文件范围扫描：快捷天数 + 折叠的高级字段 ----
+        applyDays: function (d) {
+          this.scanDays = d;
+          this.scanFiles();
+        },
+        scanFiles: function () {
+          if (this.scanBusy) return;
+          var self = this;
+          var list = document.getElementById('log-file-list');
+          this.scanBusy = true;
+          if (list) { list.classList.add('wra-loading'); list.setAttribute('aria-busy', 'true'); }
+          htmx.ajax('GET', '/logs/files', {
+            values: {
+              dir: this.scanDir,
+              pattern: this.scanPattern,
+              days: this.scanDays,
+              keyword: this.keyword,
+            },
+            target: '#log-file-list',
+            swap: 'innerHTML',
+          }).then(function () {
+            self.scanBusy = false;
+            self.scanOpen = false;
+            if (list) { list.classList.remove('wra-loading'); list.removeAttribute('aria-busy'); }
+          }, function () {
+            self.scanBusy = false;
+            if (list) { list.classList.remove('wra-loading'); list.removeAttribute('aria-busy'); }
+          });
+        },
         syncUrl: function () {
           try {
             var url = new URL(window.location.href);
@@ -405,6 +521,36 @@
           if (this.follow) { this.follow = false; return; }
           this.jumpToBottom();
         },
+        toggleWrapLines: function () {
+          this.wrapLines = !this.wrapLines;
+          try { localStorage.setItem('wra_log_wrap', this.wrapLines ? '1' : '0'); } catch (err) { /* 忽略 */ }
+        },
+        toggleLineNumbers: function () {
+          this.showLineNumbers = !this.showLineNumbers;
+          try { localStorage.setItem('wra_log_ln', this.showLineNumbers ? '1' : '0'); } catch (err) { /* 忽略 */ }
+        },
+        changeLogFont: function (delta) {
+          this.fontSize = Math.max(11, Math.min(20, this.fontSize + delta));
+          try { localStorage.setItem('wra_log_font', String(this.fontSize)); } catch (err) { /* 忽略 */ }
+        },
+        jumpToTime: function () {
+          var q = String(this.jumpTime || '').trim();
+          var box = this.tailBox();
+          if (!q || !box) return;
+          var lines = box.querySelectorAll('.log-line');
+          for (var i = 0; i < lines.length; i++) {
+            if (getComputedStyle(lines[i]).display === 'none') continue;
+            if ((lines[i].textContent || '').indexOf(q) !== -1) {
+              try { lines[i].scrollIntoView({ block: 'center' }); } catch (err) { /* 忽略 */ }
+              return;
+            }
+          }
+          if (window.WRA) WRA.showToast(this.T.timeNotFound, 'warning');
+        },
+        updateTailLineCount: function () {
+          var box = this.tailBox();
+          this.tailLineCount = box ? box.querySelectorAll('.log-line').length : 0;
+        },
         onTailScroll: function (box) {
           var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= 32;
           if (nearBottom) {
@@ -417,7 +563,8 @@
         attachTailObserver: function () {
           if (this._tailObserver) { this._tailObserver.disconnect(); this._tailObserver = null; }
           var box = this.tailBox();
-          if (!box || !window.MutationObserver) return;
+          if (!box) { this.tailLineCount = 0; return; }
+          if (!window.MutationObserver) { this.updateTailLineCount(); return; }
           var self = this;
           this._tailObserver = new MutationObserver(function (mutations) {
             var added = 0;
@@ -428,10 +575,12 @@
               });
             });
             if (!added) return;
+            self.updateTailLineCount();
             if (self.follow) box.scrollTop = box.scrollHeight;
             else self.newLines += added;
           });
           this._tailObserver.observe(box, { childList: true });
+          this.updateTailLineCount();
         },
         rememberHistoryAnchor: function () {
           var box = this.tailBox();
@@ -456,6 +605,7 @@
               box.scrollTop = box.scrollHeight - this._historyKeep.height + this._historyKeep.top;
             }
             this._historyKeep = null;
+            this.updateTailLineCount();
           } else if (target.id === 'log-file-list') {
             this.syncScopeUrl();
           }
@@ -476,7 +626,7 @@
         // ---- Grep 搜索 ----
         submitGrep: function () {
           var file = this.currentFile();
-          var keyword = String(this.gKeyword || '').trim();
+          var keyword = String(this.keyword || '').trim();
           if (!file) { this.blocks = []; this.needFile = true; return; }
           this.needFile = false;
           if (!keyword) return;
@@ -538,9 +688,8 @@
           b.busy = true;
           b.status = 'scanning';
           b.err = '';
-          // days 取 Recent(days) 输入框当前值：服务端据此对超龄文件快速拒绝（不读任何字节）
-          var daysEl = document.getElementById('log-days');
-          var days = daysEl ? (parseInt(daysEl.value, 10) || 0) : 0;
+          // days 使用筛选范围当前值：服务端据此对超龄文件快速拒绝（不读任何字节）
+          var days = parseInt(this.scanDays, 10) || 0;
           var path = '/logs/grep?file=' + encodeURIComponent(b.filePath) +
             '&keyword=' + encodeURIComponent(b.keyword) +
             '&context=' + b.context + '&limit=' + this.gLimit + '&start=' + b.start +

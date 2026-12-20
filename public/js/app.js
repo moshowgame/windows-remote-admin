@@ -326,5 +326,27 @@
     });
   });
 
-  window.WRA = { showToast: showToast, escapeHtml: escapeHtml };
+  // 模态焦点陷阱：所有自管模态（预览、重命名、批量删除、上传冲突等）共用
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab') return;
+    var modal = document.querySelector('.modal.show');
+    if (!modal) return;
+    var nodes = modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    var focusable = Array.prototype.filter.call(nodes, function (el) {
+      return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && !el.closest('[x-cloak]');
+    });
+    var active = document.activeElement;
+    if (!focusable.length) { e.preventDefault(); if (modal.focus) modal.focus(); return; }
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    if (active === modal || !modal.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
+    if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+  });
+
+  window.WRA = { showToast: showToast, escapeHtml: escapeHtml, copyToClipboard: copyToClipboard };
 })();
